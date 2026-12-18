@@ -6,13 +6,18 @@ import {
   ScrollView,
   StyleSheet,
   Image,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Search, Star, Truck, Shield } from "lucide-react-native";
-import { MOCK_PRODUCTS, fmt } from "@/constants/pave-data";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
+import Toast from "react-native-toast-message";
+import { fmt, ApiProduct } from "@/constants/pave-data";
 import { PaveHeader, PaveBtn, PaveInput, PaveBadge } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { marketplaceApi } from "@/api";
+
+const DEFAULT_PRODUCT_IMAGE = "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?w=400&h=300&fit=crop";
 
 // ─── Marketplace Screen ──────────────────────────────────────────────────────
 export function MarketplaceScreen() {
@@ -20,17 +25,25 @@ export function MarketplaceScreen() {
   const [search, setSearch] = useState("");
   const pNav = usePaveRouter();
 
+  const { data: productsRes, isLoading } = useQuery({
+    queryKey: ["products"],
+    queryFn: marketplaceApi.getProducts,
+  });
+
+  const productsList: ApiProduct[] = productsRes?.data || [];
+
   const categories = ["All", "Electronics", "Fashion", "Home", "Kitchen"];
 
-  const filteredProducts = MOCK_PRODUCTS.filter((p) => {
-    const matchesCat = cat === "All" || p.category === cat;
-    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase());
+  const filteredProducts = productsList.filter((p) => {
+    const name = p.productName || p.name || "";
+    const matchesCat = cat === "All";
+    const matchesSearch = name.toLowerCase().includes(search.toLowerCase());
     return matchesCat && matchesSearch;
   });
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
         {/* Header Banner */}
         <View style={styles.marketHeader}>
           <Text style={styles.marketTitle}>Save-to-Own Marketplace</Text>
@@ -48,7 +61,12 @@ export function MarketplaceScreen() {
 
         <View style={styles.contentPadding}>
           {/* Category Pills */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: "row", marginVertical: 14 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ alignItems: "center" }}
+            style={{ marginVertical: 14, flexGrow: 0 }}
+          >
             {categories.map((c) => (
               <TouchableOpacity
                 key={c}
@@ -71,39 +89,55 @@ export function MarketplaceScreen() {
           </ScrollView>
 
           {/* Product Grid */}
-          <View style={styles.productGrid}>
-            {filteredProducts.map((p) => (
-              <TouchableOpacity
-                key={p.id}
-                activeOpacity={0.85}
-                onPress={() => pNav.toProductDetail()}
-                style={styles.productCard}
-              >
-                <View style={styles.imageContainer}>
-                  <Image source={{ uri: p.image }} style={styles.productImage} />
-                  <View style={styles.badgeTopLeft}>
-                    <PaveBadge color="indigo">50% Down</PaveBadge>
-                  </View>
-                </View>
+          {filteredProducts.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyText}>
+                {isLoading ? "Loading products..." : "No products available at the moment."}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.productGrid}>
+              {filteredProducts.map((p) => {
+                const name = p.productName || p.name || "Product";
+                const price = Number(p.price) || 0;
+                const deposit = price * 0.5;
+                const rating = p.productRating || p.rating || 5;
+                const imageUri = p.productImage || p.image || DEFAULT_PRODUCT_IMAGE;
 
-                <View style={styles.productDetails}>
-                  <Text style={styles.productName} numberOfLines={1}>
-                    {p.name}
-                  </Text>
+                return (
+                  <TouchableOpacity
+                    key={p.id}
+                    activeOpacity={0.85}
+                    onPress={() => pNav.toProductDetail(p.id)}
+                    style={styles.productCard}
+                  >
+                    <View style={styles.imageContainer}>
+                      <Image source={{ uri: imageUri }} style={styles.productImage} />
+                      <View style={styles.badgeTopLeft}>
+                        <PaveBadge color="indigo">50% Down</PaveBadge>
+                      </View>
+                    </View>
 
-                  <View style={styles.ratingRow}>
-                    <Star size={12} color="#F59E0B" fill="#F59E0B" />
-                    <Text style={styles.ratingText}>{p.rating} ({p.reviews})</Text>
-                  </View>
+                    <View style={styles.productDetails}>
+                      <Text style={styles.productName} numberOfLines={1}>
+                        {name}
+                      </Text>
 
-                  <View style={{ marginTop: 6 }}>
-                    <Text style={styles.productPrice}>{fmt(p.price)}</Text>
-                    <Text style={styles.depositPrice}>Pay {fmt(p.price * 0.5)} now</Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
+                      <View style={styles.ratingRow}>
+                        <Star size={12} color="#F59E0B" fill="#F59E0B" />
+                        <Text style={styles.ratingText}>{rating} (verified)</Text>
+                      </View>
+
+                      <View style={{ marginTop: 6 }}>
+                        <Text style={styles.productPrice}>{fmt(price)}</Text>
+                        <Text style={styles.depositPrice}>Pay {fmt(deposit)} now</Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -111,30 +145,61 @@ export function MarketplaceScreen() {
 }
 
 // ─── Product Detail Screen ───────────────────────────────────────────────────
-export function ProductDetailScreen() {
-  const p = MOCK_PRODUCTS[0];
+export function ProductDetailScreen({ productId }: { productId?: string }) {
+  const routerParams = useLocalSearchParams<{ id?: string }>();
+  const id = productId || routerParams.id;
   const pNav = usePaveRouter();
+
+  const { data: allProductsRes } = useQuery({
+    queryKey: ["products"],
+    queryFn: marketplaceApi.getProducts,
+    enabled: !id,
+  });
+
+  const fallbackList: ApiProduct[] = allProductsRes?.data || allProductsRes?.products || [];
+  const targetId = id || fallbackList[0]?.id;
+
+  const { data: detailData } = useQuery({
+    queryKey: ["productDetail", targetId],
+    queryFn: () => marketplaceApi.getProductById(targetId!),
+    enabled: !!targetId,
+  });
+
+  const p: ApiProduct | null =
+    detailData?.data || detailData?.product || fallbackList.find((item) => item.id === targetId) || null;
+
+  const name = p?.productName || p?.name || "Product Details";
+  const price = Number(p?.price) || 0;
+  const deposit = price * 0.5;
+  const rating = p?.productRating || p?.rating || 5;
+  const description = p?.description || "High quality product available for Save-to-Own installment plan.";
+  const imageUri = p?.productImage || p?.image || DEFAULT_PRODUCT_IMAGE;
+  const isAvailable = p?.status === "available" || (p?.quantity && p.quantity > 0);
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
       <PaveHeader title="Product Details" onBack={() => pNav.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-        <Image source={{ uri: p.image }} style={styles.detailHeroImage} />
+        <Image source={{ uri: imageUri }} style={styles.detailHeroImage} />
 
         <View style={{ padding: 20, gap: 16 }}>
           <View>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <PaveBadge color="green">In Stock</PaveBadge>
+              <PaveBadge color={isAvailable ? "green" : "red"}>
+                {isAvailable ? "In Stock" : "Out of Stock"}
+              </PaveBadge>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <Star size={14} color="#F59E0B" fill="#F59E0B" />
                 <Text style={{ fontSize: 13, fontWeight: "700", color: "#0D0F1C" }}>
-                  {p.rating} ({p.reviews} reviews)
+                  {rating} Rating
                 </Text>
               </View>
             </View>
 
-            <Text style={styles.detailTitle}>{p.name}</Text>
-            <Text style={styles.detailDesc}>{p.description}</Text>
+            <Text style={styles.detailTitle}>
+              {name?.charAt(0).toUpperCase() + name?.slice(1)}
+            </Text>
+            <Text style={styles.detailDesc}>{description}</Text>
           </View>
 
           {/* Pricing Box */}
@@ -142,7 +207,7 @@ export function ProductDetailScreen() {
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
               <Text style={{ fontSize: 13, color: "#6B7280" }}>Full Retail Price</Text>
               <Text style={{ fontSize: 20, fontWeight: "800", color: "#0D0F1C" }}>
-                {fmt(p.price)}
+                {fmt(price)}
               </Text>
             </View>
 
@@ -156,7 +221,7 @@ export function ProductDetailScreen() {
                 <Text style={{ fontSize: 11, color: "#6B7280" }}>Secures order immediately</Text>
               </View>
               <Text style={{ fontSize: 18, fontWeight: "800", color: "#3730A3" }}>
-                {fmt(p.price * 0.5)}
+                {fmt(deposit)}
               </Text>
             </View>
           </View>
@@ -165,7 +230,7 @@ export function ProductDetailScreen() {
           <View style={{ gap: 12 }}>
             <View style={styles.propRow}>
               <Truck size={18} color="#059669" />
-              <Text style={styles.propText}>Free delivery across major cities</Text>
+              <Text style={styles.propText}>Delivery across major cities</Text>
             </View>
             <View style={styles.propRow}>
               <Shield size={18} color="#059669" />
@@ -174,8 +239,8 @@ export function ProductDetailScreen() {
           </View>
 
           <View style={{ marginTop: 10 }}>
-            <PaveBtn onPress={() => pNav.toPaymentPlan()}>
-              Start Payment Plan ({fmt(p.price * 0.5)} now)
+            <PaveBtn onPress={() => pNav.toPaymentPlan(targetId)}>
+              Start Payment Plan ({fmt(deposit)} now)
             </PaveBtn>
           </View>
         </View>
@@ -185,19 +250,66 @@ export function ProductDetailScreen() {
 }
 
 // ─── Payment Plan Screen ────────────────────────────────────────────────────
-export function PaymentPlanScreen() {
-  const p = MOCK_PRODUCTS[0];
+export function PaymentPlanScreen({ productId }: { productId?: string }) {
+  const routerParams = useLocalSearchParams<{ id?: string }>();
+  const id = productId || routerParams.id;
   const [months, setMonths] = useState("3");
   const pNav = usePaveRouter();
+  const queryClient = useQueryClient();
 
-  const monthlyInstallment = Math.round((p.price * 0.5) / Number(months));
+  const { data: allProductsRes } = useQuery({
+    queryKey: ["products"],
+    queryFn: marketplaceApi.getProducts,
+    enabled: !id,
+  });
+
+  const fallbackList: ApiProduct[] = allProductsRes?.data || allProductsRes?.products || [];
+  const targetId = id || fallbackList[0]?.id;
+
+  const { data: detailData } = useQuery({
+    queryKey: ["productDetail", targetId],
+    queryFn: () => marketplaceApi.getProductById(targetId!),
+    enabled: !!targetId,
+  });
+
+  const p: ApiProduct | null =
+    detailData?.data || detailData?.product || fallbackList.find((item) => item.id === targetId) || null;
+
+  const name = p?.productName || p?.name || "Product";
+  const price = Number(p?.price) || 0;
+  const deposit = price * 0.5;
+  const monthlyInstallment = Math.round((price * 0.5) / Number(months));
+
+  const planMutation = useMutation({
+    mutationFn: (payload: any) => marketplaceApi.createPaymentPlan(payload),
+    onSuccess: () => {
+      Toast.show({
+        type: "success",
+        text1: "Payment Plan Started",
+        text2: `Deposit of ${fmt(deposit)} allocated. Order for ${name} confirmed!`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["purchases"] });
+      queryClient.invalidateQueries({ queryKey: ["walletBalance"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      pNav.toMarketplace();
+    },
+    onError: (error: any) => {
+      const errMsg = error?.response?.data?.message || "Failed to initialize payment plan.";
+      Toast.show({
+        type: "error",
+        text1: "Payment Plan Error",
+        text2: errMsg,
+      });
+    },
+  });
 
   const confirmOrder = () => {
-    Alert.alert(
-      "Payment Plan Started! 🎉",
-      `Your 50% deposit of ${fmt(p.price * 0.5)} was allocated. Your order for ${p.name} is confirmed!`
-    );
-    pNav.toMarketplace();
+    if (!targetId) return;
+    planMutation.mutate({
+      productId: targetId,
+      initialDeposit: deposit,
+      months: Number(months),
+    });
   };
 
   return (
@@ -206,9 +318,9 @@ export function PaymentPlanScreen() {
       <ScrollView contentContainerStyle={{ padding: 20, gap: 20 }}>
         <View style={styles.summaryCard}>
           <Text style={{ fontSize: 13, color: "#6B7280" }}>Product</Text>
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "#0D0F1C" }}>{p.name}</Text>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "#0D0F1C" }}>{name}</Text>
           <Text style={{ fontSize: 13, color: "#3730A3", fontWeight: "600", marginTop: 4 }}>
-            Total Price: {fmt(p.price)}
+            Total Price: {fmt(price)}
           </Text>
         </View>
 
@@ -243,7 +355,7 @@ export function PaymentPlanScreen() {
 
           <View style={styles.scheduleRow}>
             <Text style={styles.schedLabel}>Today (Initial 50%)</Text>
-            <Text style={styles.schedVal}>{fmt(p.price * 0.5)}</Text>
+            <Text style={styles.schedVal}>{fmt(deposit)}</Text>
           </View>
           <View style={styles.scheduleRow}>
             <Text style={styles.schedLabel}>Monthly Installment ({months}x)</Text>
@@ -251,8 +363,8 @@ export function PaymentPlanScreen() {
           </View>
         </View>
 
-        <PaveBtn onPress={confirmOrder}>
-          Pay {fmt(p.price * 0.5)} & Confirm Order
+        <PaveBtn onPress={confirmOrder} disabled={planMutation.isPending} loading={planMutation.isPending}>
+          Pay {fmt(deposit)} & Confirm Order
         </PaveBtn>
       </ScrollView>
     </SafeAreaView>
@@ -286,9 +398,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   contentPadding: {
+    flex: 1,
     paddingHorizontal: 20,
     backgroundColor: "#F9FAFB",
     paddingTop: 10,
+    paddingBottom: 40,
   },
   catPill: {
     paddingHorizontal: 16,
@@ -296,6 +410,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: "#F1F3FB",
     marginRight: 8,
+    alignSelf: "center",
   },
   catPillActive: {
     backgroundColor: "#3730A3",
@@ -307,6 +422,20 @@ const styles = StyleSheet.create({
   },
   catTextActive: {
     color: "#FFFFFF",
+  },
+  emptyCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#F1F3FB",
+    marginVertical: 20,
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#6B7280",
   },
   productGrid: {
     flexDirection: "row",

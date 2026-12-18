@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Pave",
+    "name": "PavePadi",
     "slug": "Pave",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -37,10 +37,14 @@
           "backgroundColor": "#ffffff",
           "dark": {
             "backgroundColor": "#0B1020",
-            "image": "./assets/images/ios-icon-dark.png"
+            "image": "./assets/images/pave-logo.png"
           }
         }
-      ]
+      ],
+      "expo-font",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,6 +1,9 @@
 import React from "react";
+import { useLocalSearchParams } from "expo-router";
 import { SavingsDetailScreen } from "@/components/screens/SavingsScreens";
 
 export default function SavingsDetailRoute() {
-  return <SavingsDetailScreen />;
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  return <SavingsDetailScreen savingId={id} />;
 }
+

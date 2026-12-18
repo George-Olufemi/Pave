@@ -10,15 +10,31 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ChevronRight } from "lucide-react-native";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { PaveHeader } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { userApi } from "@/api";
+
+// Locked switch props — same colors everywhere, not user-changeable.
+const SWITCH_TRACK = { false: "#D1D5DB", true: "#3730A3" };
 
 export function SettingsScreen() {
-  const [biometrics, setBiometrics] = useState(true);
-  const [pushNotifs, setPushNotifs] = useState(true);
-  const [emailAlerts, setEmailAlerts] = useState(true);
-  const [darkMode, setDarkMode] = useState(false);
+  // Fixed initial values (no setters = can't be changed by the user)
+  const [biometrics] = useState(false);
+  const [pushNotifs] = useState(false);
+  const [emailAlerts] = useState(true);
+  const [darkMode] = useState(false);
+
   const pNav = usePaveRouter();
+
+  const { data: settingsData } = useQuery({
+    queryKey: ["userSettings"],
+    queryFn: userApi.getSettings,
+  });
+
+  const updateSettingsMutation = useMutation({
+    mutationFn: (payload: any) => userApi.updateSettings(payload),
+  });
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
@@ -31,24 +47,17 @@ export function SettingsScreen() {
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.titleText}>Biometric Authentication</Text>
-                <Text style={styles.subText}>Use Face ID / Fingerprint to sign in & authorize transactions</Text>
+                <Text style={styles.subText}>
+                  Use Face ID / Fingerprint to sign in & authorize transactions
+                </Text>
               </View>
               <Switch
                 value={biometrics}
-                onValueChange={setBiometrics}
-                trackColor={{ false: "#D1D5DB", true: "#3730A3" }}
+                disabled
+                trackColor={SWITCH_TRACK}
+                ios_backgroundColor={SWITCH_TRACK.false}
               />
             </View>
-
-            <View style={styles.divider} />
-
-            <TouchableOpacity
-              onPress={() => Alert.alert("Change PIN", "A PIN reset link was sent to your email.")}
-              style={styles.clickableRow}
-            >
-              <Text style={styles.titleText}>Change Transaction PIN</Text>
-              <ChevronRight size={18} color="#9CA3AF" />
-            </TouchableOpacity>
           </View>
         </View>
 
@@ -59,12 +68,15 @@ export function SettingsScreen() {
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.titleText}>Push Notifications</Text>
-                <Text style={styles.subText}>Receive instant alerts on transactions & thrift activity</Text>
+                <Text style={styles.subText}>
+                  Receive instant alerts on transactions & thrift activity
+                </Text>
               </View>
               <Switch
                 value={pushNotifs}
-                onValueChange={setPushNotifs}
-                trackColor={{ false: "#D1D5DB", true: "#3730A3" }}
+                disabled
+                trackColor={SWITCH_TRACK}
+                ios_backgroundColor={SWITCH_TRACK.false}
               />
             </View>
 
@@ -73,12 +85,15 @@ export function SettingsScreen() {
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.titleText}>Email Alerts</Text>
-                <Text style={styles.subText}>Get monthly statements and security receipts via email</Text>
+                <Text style={styles.subText}>
+                  Get monthly statements and security receipts via email
+                </Text>
               </View>
               <Switch
                 value={emailAlerts}
-                onValueChange={setEmailAlerts}
-                trackColor={{ false: "#D1D5DB", true: "#3730A3" }}
+                disabled
+                trackColor={SWITCH_TRACK}
+                ios_backgroundColor={SWITCH_TRACK.false}
               />
             </View>
           </View>
@@ -91,12 +106,15 @@ export function SettingsScreen() {
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.titleText}>Dark Mode</Text>
-                <Text style={styles.subText}>Switch between light and dark theme</Text>
+                <Text style={styles.subText}>
+                  Switch between light and dark theme
+                </Text>
               </View>
               <Switch
                 value={darkMode}
-                onValueChange={setDarkMode}
-                trackColor={{ false: "#D1D5DB", true: "#3730A3" }}
+                disabled
+                trackColor={SWITCH_TRACK}
+                ios_backgroundColor={SWITCH_TRACK.false}
               />
             </View>
           </View>

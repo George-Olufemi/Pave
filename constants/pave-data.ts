@@ -77,22 +77,97 @@ export interface ChatMessage {
   time: string;
 }
 
-export const MOCK_TRANSACTIONS: Transaction[] = [
-  { id: "1", type: "credit", desc: "Wallet Funded", amount: 50000, date: "Jun 14", category: "wallet", status: "success" },
-  { id: "2", type: "debit", desc: "Electricity Bill", amount: 8500, date: "Jun 13", category: "bills", status: "success" },
-  { id: "3", type: "debit", desc: "Savings Deposit", amount: 20000, date: "Jun 12", category: "savings", status: "success" },
-  { id: "4", type: "debit", desc: "MTN Airtime", amount: 2000, date: "Jun 11", category: "airtime", status: "success" },
-  { id: "5", type: "credit", desc: "Transfer from Adewale", amount: 15000, date: "Jun 10", category: "transfer", status: "success" },
-  { id: "6", type: "debit", desc: "Water Bill", amount: 3200, date: "Jun 9", category: "bills", status: "success" },
-  { id: "7", type: "debit", desc: "Marketplace Installment", amount: 12000, date: "Jun 8", category: "marketplace", status: "success" },
-  { id: "8", type: "credit", desc: "Wallet Funded", amount: 100000, date: "Jun 7", category: "wallet", status: "success" },
-];
+export interface ApiSavingsGoal {
+  id: string;
+  userId?: string;
+  name: string;
+  description?: string;
+  targetAmount: string | number;
+  totalSaved: string | number;
+  frequency?: string;
+  currency?: string;
+  autoDebit?: boolean;
+  startDate?: string;
+  endDate?: string;
+  status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  deletedAt?: string | null;
+  contributions?: any[];
+}
 
-export const MOCK_SAVINGS: SavingsGoal[] = [
-  { id: "1", name: "New iPhone", goal: 450000, current: 187500, color: "#3730A3", icon: "📱", daysLeft: 45, freq: "Weekly" },
-  { id: "2", name: "School Fees", goal: 200000, current: 120000, color: "#059669", icon: "🎓", daysLeft: 22, freq: "Monthly" },
-  { id: "3", name: "Emergency Fund", goal: 500000, current: 75000, color: "#D97706", icon: "🛡️", daysLeft: 90, freq: "Daily" },
-];
+export interface ApiTransaction {
+  id: string;
+  userId?: string;
+  amount: number | string;
+  reference?: string;
+  status?: string;
+  type?: string | null;
+  description?: string | null;
+  destination?: string | null;
+  receiverAccountNumber?: string | null;
+  senderBank?: string | null;
+  senderBankAccountNumber?: string | null;
+  transactionFees?: string | null;
+  vat?: string | null;
+  currency?: string | null;
+  paymentMethod?: string | null;
+  transactionType?: string | null;
+  balanceBefore?: string | null;
+  balanceAfter?: string | null;
+  metadata?: any;
+  createdAt?: string;
+  updatedAt?: string;
+  deletedAt?: string | null;
+}
+
+export interface ApiProduct {
+  id: string;
+  userId?: string;
+  categoryId?: string;
+  productName?: string;
+  name?: string;
+  description?: string;
+  price: string | number;
+  productImage?: string | null;
+  image?: string;
+  quantity?: number;
+  status?: string;
+  productRating?: number;
+  rating?: number;
+  reviews?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  deletedAt?: string | null;
+}
+
+
+export const getDaysLeft = (endDateStr?: string): number => {
+  if (!endDateStr) return 0;
+  const end = new Date(endDateStr).getTime();
+  const now = new Date().getTime();
+  const diff = Math.ceil((end - now) / (1000 * 60 * 60 * 24));
+  return diff > 0 ? diff : 0;
+};
+
+export const isCreditTransaction = (t: ApiTransaction): boolean => {
+  const typeLower = (t.type || "").toLowerCase();
+  const txTypeLower = (t.transactionType || "").toLowerCase();
+  if (typeLower === "credit" || typeLower === "deposit") return true;
+  if (txTypeLower === "credit" || txTypeLower === "deposit" || txTypeLower === "withdrawal") return true;
+  return false;
+};
+
+export const formatTxDate = (dateStr?: string): string => {
+  if (!dateStr) return "";
+  try {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  } catch {
+    return dateStr;
+  }
+};
 
 export const MOCK_PROGRAMS: SavingsProgram[] = [
   { id: "1", name: "PAVE Community Thrift", admin: "Okonkwo Group", members: 24, target: 1000000, current: 680000, myContrib: 45000, nextDue: "Jun 20", freq: "Monthly" },
@@ -149,5 +224,15 @@ export const MOCK_NOTIFICATIONS = [
   { id: "4", title: "KYC Update", desc: "Your National ID verification was successful", time: "2d ago", read: true, icon: "✅" },
 ];
 
-export const fmt = (n: number) => `₦${n.toLocaleString()}`;
-export const pct = (current: number, goal: number) => Math.min(100, Math.round((current / goal) * 100));
+export const fmt = (n: number | string) => {
+  const num = typeof n === "number" ? n : Number(n) || 0;
+  return `₦${num.toLocaleString()}`;
+};
+
+export const pct = (current: number | string, goal: number | string) => {
+  const c = typeof current === "number" ? current : Number(current) || 0;
+  const g = typeof goal === "number" ? goal : Number(goal) || 1;
+  if (g <= 0) return 0;
+  return Math.min(100, Math.round((c / g) * 100));
+};
+

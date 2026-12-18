@@ -1,6 +1,9 @@
 import React from "react";
+import { useLocalSearchParams } from "expo-router";
 import { ProductDetailScreen } from "@/components/screens/MarketplaceScreens";
 
 export default function ProductDetailRoute() {
-  return <ProductDetailScreen />;
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  return <ProductDetailScreen productId={id} />;
 }
+

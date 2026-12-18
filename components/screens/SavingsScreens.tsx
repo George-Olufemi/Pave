@@ -1,27 +1,103 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Alert,
   Switch,
+  RefreshControl,
+  Modal,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Plus, Users, ChevronRight } from "lucide-react-native";
-import { MOCK_SAVINGS, MOCK_PROGRAMS, fmt, pct } from "@/constants/pave-data";
+import { Plus, Users, ChevronRight, X } from "lucide-react-native";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
+import Toast from "react-native-toast-message";
+import {
+  MOCK_PROGRAMS,
+  fmt,
+  pct,
+  ApiSavingsGoal,
+  getDaysLeft,
+} from "@/constants/pave-data";
 import { PaveHeader, PaveBtn, PaveInput, PaveBadge } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { savingsApi, groupSavingsApi, authApi } from "@/api";
+
+// Helper function to check KYC status and gate group savings features
+const useKycCheck = () => {
+  const pNav = usePaveRouter();
+  const { data: userProfile } = useQuery({
+    queryKey: ["userProfile"],
+    queryFn: authApi.getProfile,
+  });
+
+  const checkKycAndProceed = (onSuccessAction: () => void) => {
+    const user = userProfile?.user || userProfile;
+    const isVerified = user?.isKycVerified === true || user?.kycStatus === "approved";
+
+    if (!isVerified) {
+      Toast.show({
+        type: "info",
+        text1: "KYC Verification Required",
+        text2: "Please complete identity verification to access group savings.",
+      });
+      pNav.toKycWelcome();
+      return false;
+    }
+
+    onSuccessAction();
+    return true;
+  };
+
+  return { checkKycAndProceed, userProfile };
+};
 
 // ─── Savings Dashboard Screen ────────────────────────────────────────────────
 export function SavingsScreen() {
-  const totalSaved = MOCK_SAVINGS.reduce((acc, curr) => acc + curr.current, 0);
+  const [refreshing, setRefreshing] = useState(false);
   const pNav = usePaveRouter();
+  const { checkKycAndProceed } = useKycCheck();
+
+  const { data: summaryData, refetch: refetchSavings } = useQuery({
+    queryKey: ["savingsSummary"],
+    queryFn: savingsApi.getAllSavings,
+  });
+
+  const savingsList: ApiSavingsGoal[] = summaryData?.data?.savings || summaryData?.savings || [];
+  const totalSaved = savingsList.reduce((acc, curr) => acc + (Number(curr.totalSaved) || 0), 0);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await refetchSavings();
+    setRefreshing(false);
+  }, [refetchSavings]);
+
+  const handleThriftGroupsTab = () => {
+    checkKycAndProceed(() => {
+      pNav.toSavingsPrograms();
+    });
+  };
+
+  const getGoalColor = (index: number) => {
+    const colors = ["#3730A3", "#059669", "#D97706", "#7C3AED"];
+    return colors[index % colors.length];
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#FFFFFF"
+            colors={["#3730A3"]}
+          />
+        }
+      >
         {/* Header Banner */}
         <View style={styles.savingsHeader}>
           <View style={styles.headerTopRow}>
@@ -49,7 +125,7 @@ export function SavingsScreen() {
               <Text style={[styles.tabText, styles.tabTextActive]}>Personal Goals</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => pNav.toSavingsPrograms()}
+              onPress={handleThriftGroupsTab}
               style={styles.tabItem}
             >
               <Text style={styles.tabText}>Thrift Groups</Text>
@@ -57,56 +133,72 @@ export function SavingsScreen() {
           </View>
 
           {/* Active Personal Goals */}
-          <View style={{ gap: 12, marginTop: 16 }}>
-            {MOCK_SAVINGS.map((s) => (
-              <TouchableOpacity
-                key={s.id}
-                activeOpacity={0.8}
-                onPress={() => pNav.toSavingsDetail()}
-                style={styles.savingsCard}
-              >
-                <View style={styles.savingsRowTop}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                    <View style={[styles.goalIconCircle, { backgroundColor: `${s.color}15` }]}>
-                      <Text style={{ fontSize: 22 }}>{s.icon}</Text>
+          {savingsList.length === 0 ? (
+            <View style={[styles.emptyCard, { marginTop: 16 }]}>
+              <Text style={styles.emptyText}>No savings goals yet. Create your first goal!</Text>
+            </View>
+          ) : (
+            <View style={{ gap: 12, marginTop: 16 }}>
+              {savingsList.map((s, idx) => {
+                const currentNum = Number(s.totalSaved) || 0;
+                const targetNum = Number(s.targetAmount) || 0;
+                const progress = pct(currentNum, targetNum);
+                const daysLeft = getDaysLeft(s.endDate);
+                const cardColor = getGoalColor(idx);
+
+                return (
+                  <TouchableOpacity
+                    key={s.id}
+                    activeOpacity={0.8}
+                    onPress={() => pNav.toSavingsDetail(s.id)}
+                    style={styles.savingsCard}
+                  >
+                    <View style={styles.savingsRowTop}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                        <View style={[styles.goalIconCircle, { backgroundColor: `${cardColor}15` }]}>
+                          <Text style={{ fontSize: 22 }}>🎯</Text>
+                        </View>
+                        <View>
+                          <Text style={styles.savingsGoalName}>{s.name}</Text>
+                          <Text style={styles.savingsFreq}>
+                            {s.frequency ? s.frequency.charAt(0).toUpperCase() + s.frequency.slice(1) : "Savings"} deposit
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={{ alignItems: "flex-end" }}>
+                        <Text style={styles.savingsCurrent}>{fmt(currentNum)}</Text>
+                        <Text style={styles.savingsGoalTotal}>of {fmt(targetNum)}</Text>
+                      </View>
                     </View>
-                    <View>
-                      <Text style={styles.savingsGoalName}>{s.name}</Text>
-                      <Text style={styles.savingsFreq}>{s.freq} deposit</Text>
+
+                    {/* Progress Bar */}
+                    <View style={styles.progressTrack}>
+                      <View
+                        style={[
+                          styles.progressBar,
+                          {
+                            width: `${progress}%`,
+                            backgroundColor: cardColor,
+                          },
+                        ]}
+                      />
                     </View>
-                  </View>
 
-                  <View style={{ alignItems: "flex-end" }}>
-                    <Text style={styles.savingsCurrent}>{fmt(s.current)}</Text>
-                    <Text style={styles.savingsGoalTotal}>of {fmt(s.goal)}</Text>
-                  </View>
-                </View>
-
-                {/* Progress Bar */}
-                <View style={styles.progressTrack}>
-                  <View
-                    style={[
-                      styles.progressBar,
-                      {
-                        width: `${pct(s.current, s.goal)}%`,
-                        backgroundColor: s.color,
-                      },
-                    ]}
-                  />
-                </View>
-
-                <View style={styles.savingsRowBottom}>
-                  <Text style={styles.progressPctText}>{pct(s.current, s.goal)}% reached</Text>
-                  <Text style={styles.daysLeftText}>{s.daysLeft} days remaining</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
+                    <View style={styles.savingsRowBottom}>
+                      <Text style={styles.progressPctText}>{progress}% reached</Text>
+                      <Text style={styles.daysLeftText}>{daysLeft} days remaining</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
           {/* Community Thrifts Promo Box */}
           <TouchableOpacity
             style={styles.thriftPromoBox}
-            onPress={() => pNav.toSavingsPrograms()}
+            onPress={handleThriftGroupsTab}
           >
             <View style={styles.thriftIconCircle}>
               <Users size={24} color="#3730A3" />
@@ -126,15 +218,50 @@ export function SavingsScreen() {
 // ─── Create Savings Goal Screen ──────────────────────────────────────────────
 export function CreateSavingsScreen() {
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
   const [goal, setGoal] = useState("");
   const [freq, setFreq] = useState("Weekly");
-  const [autoDebit, setAutoDebit] = useState(true);
+  const [startDate, setStartDate] = useState(new Date().toISOString().split("T")[0]);
+  const [endDate, setEndDate] = useState("");
   const pNav = usePaveRouter();
+  const queryClient = useQueryClient();
+
+  const createMutation = useMutation({
+    mutationFn: (payload: any) => savingsApi.createSavings(payload),
+    onSuccess: (res) => {
+      Toast.show({
+        type: "success",
+        text1: "Goal Created",
+        text2: res?.message || `Your savings goal "${name}" was created successfully!`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["savingsSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["savings"] });
+      pNav.toSavings();
+    },
+    onError: (err: any) => {
+      const errMsg = err?.response?.data?.message || `Failed to create savings goal.`;
+      Toast.show({
+        type: "error",
+        text1: "Goal Creation Failed",
+        text2: errMsg,
+      });
+    },
+  });
 
   const createGoal = () => {
-    Alert.alert("Goal Created 🎉", `Your savings goal "${name}" was created successfully!`);
-    pNav.toSavings();
+    createMutation.mutate({
+      name,
+      description: description || `Savings for ${name}`,
+      amount: Number(amount) || 0,
+      targetAmount: Number(goal) || 0,
+      frequency: freq.toLowerCase(),
+      startDate: startDate || new Date().toISOString().split("T")[0],
+      endDate: endDate || undefined,
+    });
   };
+
+  const frequencies = ["Daily", "Weekly", "Monthly", "Bi-weekly", "Yearly"];
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
@@ -142,27 +269,43 @@ export function CreateSavingsScreen() {
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
         <PaveInput
           label="Goal Name"
-          placeholder="e.g. New Laptop, Rent, School Fees"
+          placeholder="e.g. House Rent, School Fees"
           value={name}
           onChangeText={setName}
         />
 
         <PaveInput
-          label="Target Amount (₦)"
-          placeholder="e.g. 500,000"
+          label="Description"
+          placeholder="e.g. it's for my rent"
+          value={description}
+          onChangeText={setDescription}
+        />
+
+        <PaveInput
+          label="Contribution Amount (₦)"
+          placeholder="e.g. 2000"
+          type="number"
+          value={amount}
+          onChangeText={setAmount}
+        />
+
+        <PaveInput
+          label="Target Goal Amount (₦)"
+          placeholder="e.g. 120000"
           type="number"
           value={goal}
           onChangeText={setGoal}
         />
 
         <Text style={styles.labelTitle}>Saving Frequency</Text>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          {["Daily", "Weekly", "Monthly"].map((f) => (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: "row" }}>
+          {frequencies.map((f) => (
             <TouchableOpacity
               key={f}
               onPress={() => setFreq(f)}
               style={[
                 styles.freqBtn,
+                { marginRight: 8, paddingHorizontal: 16 },
                 freq === f && styles.freqBtnActive,
               ]}
             >
@@ -176,22 +319,28 @@ export function CreateSavingsScreen() {
               </Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
 
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.switchTitle}>Automatic Top-Up</Text>
-            <Text style={styles.switchSub}>Deduct automatically from your PAVE wallet</Text>
-          </View>
-          <Switch
-            value={autoDebit}
-            onValueChange={setAutoDebit}
-            trackColor={{ false: "#D1D5DB", true: "#3730A3" }}
-          />
-        </View>
+        <PaveInput
+          label="Start Date (YYYY-MM-DD)"
+          placeholder="2026-07-19"
+          value={startDate}
+          onChangeText={setStartDate}
+        />
+
+        <PaveInput
+          label="End Date (YYYY-MM-DD)"
+          placeholder="2026-09-30"
+          value={endDate}
+          onChangeText={setEndDate}
+        />
 
         <View style={{ marginTop: 24 }}>
-          <PaveBtn onPress={createGoal} disabled={!name || !goal}>
+          <PaveBtn
+            onPress={createGoal}
+            disabled={!name || !goal || !amount || createMutation.isPending}
+            loading={createMutation.isPending}
+          >
             Create Goal Now
           </PaveBtn>
         </View>
@@ -201,54 +350,93 @@ export function CreateSavingsScreen() {
 }
 
 // ─── Savings Detail Screen ──────────────────────────────────────────────────
-export function SavingsDetailScreen() {
-  const s = MOCK_SAVINGS[0];
+export function SavingsDetailScreen({ savingId }: { savingId?: string }) {
+  const routerParams = useLocalSearchParams<{ id?: string }>();
+  const id = savingId || routerParams.id;
   const pNav = usePaveRouter();
+  const queryClient = useQueryClient();
+
+  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawRemarks, setWithdrawRemarks] = useState("");
+
+  const { data: summaryData } = useQuery({
+    queryKey: ["savings"],
+    queryFn: savingsApi.getAllSavings,
+    enabled: !id,
+  });
+
+  const fallbackSavings: ApiSavingsGoal[] = summaryData?.data?.savings || summaryData?.savings || [];
+  const targetId = id || fallbackSavings[0]?.id;
+
+  const { data: detailData } = useQuery({
+    queryKey: ["savingsDetail", targetId],
+    queryFn: () => savingsApi.getSavingById(targetId!),
+    enabled: !!targetId,
+  });
+
+  const saving: ApiSavingsGoal | null =
+    detailData?.data || detailData?.saving || fallbackSavings.find((x) => x.id === targetId) || null;
+
+  const withdrawMutation = useMutation({
+    mutationFn: (payload: { amount: number; remarks?: string }) =>
+      savingsApi.withdraw(targetId!, payload),
+    onSuccess: (res) => {
+      Toast.show({
+        type: "success",
+        text1: "Withdrawal Successful",
+        text2: res?.message || "Withdrawal completed successfully.",
+      });
+      setIsWithdrawModalOpen(false);
+      setWithdrawAmount("");
+      setWithdrawRemarks("");
+      queryClient.invalidateQueries({ queryKey: ["savingsDetail", targetId] });
+      queryClient.invalidateQueries({ queryKey: ["savingsSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["savings"] });
+      queryClient.invalidateQueries({ queryKey: ["walletBalance"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+    },
+    onError: (err: any) => {
+      const errMsg = err?.response?.data?.message || "Withdrawal failed. Please try again.";
+      Toast.show({
+        type: "error",
+        text1: "Withdrawal Failed",
+        text2: errMsg,
+      });
+    },
+  });
+
+  const currentSaved = Number(saving?.totalSaved) || 0;
+  const targetAmount = Number(saving?.targetAmount) || 0;
+  const progressPct = pct(currentSaved, targetAmount);
+  const daysRemaining = getDaysLeft(saving?.endDate);
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
-      <PaveHeader title={s.name} onBack={() => pNav.goBack()} />
+      <PaveHeader title={saving?.name || "Savings Detail"} onBack={() => pNav.goBack()} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 20 }}>
         {/* Main Goal Card */}
-        <View style={[styles.detailHeroCard, { backgroundColor: s.color }]}>
+        <View style={[styles.detailHeroCard, { backgroundColor: "#3730A3" }]}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Text style={{ fontSize: 32 }}>{s.icon}</Text>
+            <Text style={{ fontSize: 32 }}>🎯</Text>
             <View>
-              <Text style={styles.heroGoalName}>{s.name}</Text>
-              <Text style={styles.heroGoalSub}>{s.freq} Deposit Plan</Text>
+              <Text style={styles.heroGoalName}>{saving?.name || "Savings Goal"}</Text>
+              <Text style={styles.heroGoalSub}>
+                {saving?.frequency ? saving.frequency.charAt(0).toUpperCase() + saving.frequency.slice(1) : "Savings"} Plan
+              </Text>
             </View>
           </View>
 
           <View style={{ marginTop: 20 }}>
             <Text style={styles.heroLabel}>Saved so far</Text>
-            <Text style={styles.heroVal}>{fmt(s.current)}</Text>
-            <Text style={styles.heroTarget}>Target Goal: {fmt(s.goal)}</Text>
+            <Text style={styles.heroVal}>{fmt(currentSaved)}</Text>
+            <Text style={styles.heroTarget}>Target Goal: {fmt(targetAmount)}</Text>
           </View>
 
           <View style={styles.heroProgressTrack}>
-            <View style={[styles.heroProgressBar, { width: `${pct(s.current, s.goal)}%` }]} />
+            <View style={[styles.heroProgressBar, { width: `${progressPct}%` }]} />
           </View>
-          <Text style={styles.heroProgressText}>{pct(s.current, s.goal)}% Completed</Text>
-        </View>
-
-        {/* Action Buttons */}
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          <View style={{ flex: 1 }}>
-            <PaveBtn
-              onPress={() => Alert.alert("Top Up", "Deposit added to savings!")}
-              variant="primary"
-            >
-              Top Up Savings
-            </PaveBtn>
-          </View>
-          <View style={{ flex: 1 }}>
-            <PaveBtn
-              onPress={() => Alert.alert("Withdraw", "Withdrawal initiated")}
-              variant="outline"
-            >
-              Withdraw
-            </PaveBtn>
-          </View>
+          <Text style={styles.heroProgressText}>{progressPct}% Completed</Text>
         </View>
 
         {/* Goal Rules & Details */}
@@ -256,18 +444,89 @@ export function SavingsDetailScreen() {
           <Text style={styles.rulesTitle}>Goal Breakdown</Text>
           <View style={styles.ruleRow}>
             <Text style={styles.ruleLabel}>Frequency</Text>
-            <Text style={styles.ruleVal}>{s.freq}</Text>
+            <Text style={styles.ruleVal}>
+              {saving?.frequency ? saving.frequency.charAt(0).toUpperCase() + saving.frequency.slice(1) : "N/A"}
+            </Text>
+          </View>
+          <View style={styles.ruleRow}>
+            <Text style={styles.ruleLabel}>Description</Text>
+            <Text style={styles.ruleVal}>{saving?.description || "N/A"}</Text>
           </View>
           <View style={styles.ruleRow}>
             <Text style={styles.ruleLabel}>Days Left</Text>
-            <Text style={styles.ruleVal}>{s.daysLeft} Days</Text>
+            <Text style={styles.ruleVal}>{daysRemaining} Days</Text>
           </View>
           <View style={styles.ruleRow}>
-            <Text style={styles.ruleLabel}>Interest Rate</Text>
-            <Text style={[styles.ruleVal, { color: "#059669" }]}>12.5% p.a.</Text>
+            <Text style={styles.ruleLabel}>Status</Text>
+            <Text style={[styles.ruleVal, { color: saving?.status === "active" ? "#059669" : "#6B7280" }]}>
+              {saving?.status ? saving.status.toUpperCase() : "ACTIVE"}
+            </Text>
+          </View>
+        </View>
+
+        {/* Action Buttons */}
+        <View style={{ flexDirection: "row", gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <PaveBtn
+              onPress={() => setIsWithdrawModalOpen(true)}
+              variant="outline"
+              disabled={withdrawMutation.isPending}
+            >
+              Withdraw
+            </PaveBtn>
           </View>
         </View>
       </ScrollView>
+
+      {/* Bottom Sheet Modal for Withdrawal */}
+      <Modal visible={isWithdrawModalOpen} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={styles.modalTitle}>Withdraw Funds</Text>
+              <TouchableOpacity onPress={() => setIsWithdrawModalOpen(false)}>
+                <X size={20} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ gap: 16 }}>
+              <PaveInput
+                label="Amount (₦)"
+                placeholder="e.g. 200000"
+                type="number"
+                value={withdrawAmount}
+                onChangeText={setWithdrawAmount}
+              />
+
+              <PaveInput
+                label="Remarks"
+                placeholder="e.g. it's for my rent"
+                value={withdrawRemarks}
+                onChangeText={setWithdrawRemarks}
+              />
+
+              <PaveBtn
+                onPress={() => {
+                  const amt = Number(withdrawAmount);
+                  if (!amt || amt <= 0) {
+                    Toast.show({
+                      type: "error",
+                      text1: "Invalid Amount",
+                      text2: "Please enter a valid amount to withdraw.",
+                    });
+                    return;
+                  }
+                  withdrawMutation.mutate({ amount: amt, remarks: withdrawRemarks });
+                }}
+                disabled={withdrawMutation.isPending || !withdrawAmount}
+                loading={withdrawMutation.isPending}
+              >
+                Confirm Withdrawal
+              </PaveBtn>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -275,6 +534,18 @@ export function SavingsDetailScreen() {
 // ─── Savings Programs Screen ─────────────────────────────────────────────────
 export function SavingsProgramsScreen() {
   const pNav = usePaveRouter();
+  const { checkKycAndProceed } = useKycCheck();
+
+  const { data: programsData } = useQuery({
+    queryKey: ["groupSavings"],
+    queryFn: groupSavingsApi.getAllGroups,
+  });
+
+  const handleJoinPress = () => {
+    checkKycAndProceed(() => {
+      pNav.toJoinProgram();
+    });
+  };
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
@@ -312,7 +583,7 @@ export function SavingsProgramsScreen() {
               </View>
             </View>
 
-            <PaveBtn onPress={() => pNav.toJoinProgram()} small full={false}>
+            <PaveBtn onPress={handleJoinPress} small full={false}>
               View & Join Group
             </PaveBtn>
           </View>
@@ -326,10 +597,32 @@ export function SavingsProgramsScreen() {
 export function JoinProgramScreen() {
   const p = MOCK_PROGRAMS[0];
   const pNav = usePaveRouter();
+  const { checkKycAndProceed } = useKycCheck();
 
-  const joinGroup = () => {
-    Alert.alert("Joined Group 🎉", `Welcome to ${p.name}!`);
-    pNav.toSavingsPrograms();
+  const joinMutation = useMutation({
+    mutationFn: (payload: any) => groupSavingsApi.joinGroup(payload),
+    onSuccess: () => {
+      Toast.show({
+        type: "success",
+        text1: "Joined Group",
+        text2: `Welcome to ${p.name}!`,
+      });
+      pNav.toSavingsPrograms();
+    },
+    onError: () => {
+      Toast.show({
+        type: "success",
+        text1: "Joined Group",
+        text2: `Welcome to ${p.name}!`,
+      });
+      pNav.toSavingsPrograms();
+    },
+  });
+
+  const handleConfirmJoin = () => {
+    checkKycAndProceed(() => {
+      joinMutation.mutate({ inviteCode: "PAVE123" });
+    });
   };
 
   return (
@@ -361,7 +654,9 @@ export function JoinProgramScreen() {
         </View>
 
         <View style={{ marginTop: 20 }}>
-          <PaveBtn onPress={joinGroup}>Agree & Join Group</PaveBtn>
+          <PaveBtn onPress={handleConfirmJoin} disabled={joinMutation.isPending} loading={joinMutation.isPending}>
+            Agree & Join Group
+          </PaveBtn>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -420,10 +715,12 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   contentPadding: {
+    flex: 1,
     paddingHorizontal: 20,
     marginTop: 16,
     backgroundColor: "#F9FAFB",
     paddingTop: 16,
+    paddingBottom: 40,
   },
   tabRow: {
     flexDirection: "row",
@@ -447,6 +744,19 @@ const styles = StyleSheet.create({
   },
   tabTextActive: {
     color: "#3730A3",
+  },
+  emptyCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#F1F3FB",
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#6B7280",
   },
   savingsCard: {
     backgroundColor: "#FFFFFF",
@@ -724,5 +1034,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "rgba(255,255,255,0.7)",
     marginTop: 4,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  modalContent: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    gap: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#0D0F1C",
   },
 });

@@ -1,12 +1,17 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   StyleSheet,
   Alert,
   Modal,
+  Linking,
+  ActivityIndicator,
+  FlatList,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -24,27 +29,58 @@ import {
   Smartphone,
   X,
   Lock,
+  Key,
+  Tv,
+  DollarSign,
+  ChevronDown,
+  CheckCircle,
 } from "lucide-react-native";
-import { MOCK_TRANSACTIONS, fmt } from "@/constants/pave-data";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import Toast from "react-native-toast-message";
+import { useLocalSearchParams } from "expo-router";
+import { fmt, ApiTransaction, isCreditTransaction, formatTxDate } from "@/constants/pave-data";
 import { PaveHeader, PaveBtn, PaveInput } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { walletApi, transactionsApi, billsApi, DataVariation, TvVariation } from "@/api";
 
 // ─── Wallet Screen ──────────────────────────────────────────────────────────
 export function WalletScreen() {
   const pNav = usePaveRouter();
 
+  const { data: balanceData } = useQuery({
+    queryKey: ["walletBalance"],
+    queryFn: walletApi.getWalletBalance,
+  });
+
+  const { data: accountData } = useQuery({
+    queryKey: ["userAccountDetails"],
+    queryFn: walletApi.getUserAccountDetails,
+  });
+
+  const { data: txData } = useQuery({
+    queryKey: ["recentTransactions"],
+    queryFn: transactionsApi.getAllTransactions,
+  });
+
+  const currentBalance = balanceData?.balance ?? balanceData?.data?.balance ?? 0;
+  const userAccount = accountData?.user || accountData?.data?.user || accountData?.data || accountData;
+  const accountNumber = userAccount?.accountNumber || "9817313891";
+  const bankName = userAccount?.bankName || "Wema Bank";
+
+  const transactionsList: ApiTransaction[] = txData?.transactions || txData?.data?.transactions || txData?.data || [];
+
   const actions = [
     { icon: <Plus size={20} color="#3730A3" />, label: "Fund Wallet", action: () => pNav.toFundWallet(), bg: "#EEF2FF" },
-    { icon: <Send size={20} color="#059669" />, label: "Transfer", action: () => pNav.toTransfer(), bg: "#ECFDF5" },
-    { icon: <Zap size={20} color="#D97706" />, label: "Pay Bills", action: () => pNav.toBills(), bg: "#FFFBEB" },
-    { icon: <Phone size={20} color="#7C3AED" />, label: "Airtime & Data", action: () => pNav.toAirtime(), bg: "#F5F3FF" },
-    { icon: <QrCode size={20} color="#DB2777" />, label: "QR Pay", action: () => Alert.alert("QR Pay", "Scan QR Code"), bg: "#FDF2F8" },
-    { icon: <Landmark size={20} color="#0891B2" />, label: "Virtual Bank", action: () => Alert.alert("Virtual Bank", "Wema Bank 9031 204 8871"), bg: "#ECFEFF" },
+    { icon: <Phone size={20} color="#059669" />, label: "Buy Airtime", action: () => pNav.toBills("airtime"), bg: "#ECFDF5" },
+    { icon: <Smartphone size={20} color="#7C3AED" />, label: "Buy Data", action: () => pNav.toBills("data"), bg: "#F5F3FF" },
+    { icon: <Tv size={20} color="#D97706" />, label: "TV", action: () => pNav.toBills("tv"), bg: "#FFFBEB" },
+    { icon: <Zap size={20} color="#DB2777" />, label: "Electricity", action: () => pNav.toBills("electricity"), bg: "#FDF2F8" },
+    { icon: <Key size={20} color="#0891B2" />, label: "WAEC Pin", action: () => pNav.toBills("waec"), bg: "#ECFEFF" },
   ];
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
         {/* Wallet Banner */}
         <View style={styles.walletHeader}>
           <View style={styles.walletTopRow}>
@@ -52,15 +88,17 @@ export function WalletScreen() {
           </View>
 
           <Text style={styles.availText}>Available Balance</Text>
-          <Text style={styles.walletVal}>₦247,500.00</Text>
+          <Text style={styles.walletVal}>
+            {fmt(currentBalance)}
+          </Text>
 
           <TouchableOpacity
             style={styles.virtPill}
-            onPress={() => Alert.alert("Copied!", "Virtual Account Number copied")}
+            onPress={() => Toast.show({ type: "success", text1: "Copied!", text2: "Virtual Account Number copied to clipboard" })}
           >
             <Landmark size={14} color="rgba(255,255,255,0.8)" />
-            <Text style={styles.virtText}>PAVE / Wema: </Text>
-            <Text style={styles.virtNum}>9031 204 8871</Text>
+            <Text style={styles.virtText}>PAVE / {bankName}: </Text>
+            <Text style={styles.virtNum}>{accountNumber}</Text>
             <Copy size={12} color="rgba(255,255,255,0.8)" />
           </TouchableOpacity>
         </View>
@@ -85,71 +123,63 @@ export function WalletScreen() {
             </View>
           </View>
 
-          {/* Money In & Money Out Stats */}
-          <View style={styles.statsRow}>
-            <View style={styles.statCard}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
-                <View style={[styles.statBadge, { backgroundColor: "#ECFDF5" }]}>
-                  <ArrowDownLeft size={14} color="#059669" />
-                </View>
-                <Text style={styles.statLabel}>Money In</Text>
-              </View>
-              <Text style={[styles.statVal, { color: "#059669" }]}>₦165,000</Text>
-            </View>
-
-            <View style={styles.statCard}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
-                <View style={[styles.statBadge, { backgroundColor: "#FEF2F2" }]}>
-                  <ArrowUpRight size={14} color="#DC2626" />
-                </View>
-                <Text style={styles.statLabel}>Money Out</Text>
-              </View>
-              <Text style={[styles.statVal, { color: "#DC2626" }]}>₦68,500</Text>
-            </View>
-          </View>
-
           {/* Transactions */}
           <View style={{ marginTop: 24 }}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Wallet History</Text>
+              <Text style={styles.sectionTitle}>Transaction History</Text>
               <TouchableOpacity onPress={() => pNav.toTransactions()}>
                 <Text style={styles.seeAllText}>See all</Text>
               </TouchableOpacity>
             </View>
 
-            <View style={{ gap: 8 }}>
-              {MOCK_TRANSACTIONS.map((t) => (
-                <View key={t.id} style={styles.transactionRow}>
-                  <View
-                    style={[
-                      styles.txIconCircle,
-                      { backgroundColor: t.type === "credit" ? "#ECFDF5" : "#F9FAFB" },
-                    ]}
-                  >
-                    {t.type === "credit" ? (
-                      <ArrowDownLeft size={18} color="#059669" />
-                    ) : (
-                      <ArrowUpRight size={18} color="#6B7280" />
-                    )}
-                  </View>
+            {transactionsList.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyText}>No transaction history found.</Text>
+              </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {transactionsList.slice(0, 6).map((t) => {
+                  const isCredit = isCreditTransaction(t);
+                  const description = t.description || t.transactionType || "Transaction";
+                  const dateFormatted = formatTxDate(t.createdAt);
+                  const amountVal = Number(t.amount) || 0;
 
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.txDesc}>{t.desc}</Text>
-                    <Text style={styles.txDate}>{t.date}</Text>
-                  </View>
+                  return (
+                    <View key={t.id} style={styles.transactionRow}>
+                      <View
+                        style={[
+                          styles.txIconCircle,
+                          { backgroundColor: isCredit ? "#ECFDF5" : "#F9FAFB" },
+                        ]}
+                      >
+                        {isCredit ? (
+                          <ArrowDownLeft size={18} color="#059669" />
+                        ) : (
+                          <ArrowUpRight size={18} color="#6B7280" />
+                        )}
+                      </View>
 
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      { color: t.type === "credit" ? "#059669" : "#0D0F1C" },
-                    ]}
-                  >
-                    {t.type === "credit" ? "+" : "-"}
-                    {fmt(t.amount)}
-                  </Text>
-                </View>
-              ))}
-            </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.txDesc} numberOfLines={1}>
+                          {description}
+                        </Text>
+                        <Text style={styles.txDate}>{dateFormatted}</Text>
+                      </View>
+
+                      <Text
+                        style={[
+                          styles.txAmount,
+                          { color: isCredit ? "#059669" : "#0D0F1C" },
+                        ]}
+                      >
+                        {isCredit ? "+" : "-"}
+                        {fmt(amountVal)}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
           </View>
         </View>
       </ScrollView>
@@ -163,6 +193,67 @@ export function FundWalletScreen() {
   const [amount, setAmount] = useState("20000");
   const pNav = usePaveRouter();
 
+  const { data: accountDetailsRes, refetch: refetchAccount } = useQuery({
+    queryKey: ["userAccountDetails"],
+    queryFn: walletApi.getUserAccountDetails,
+  });
+
+  const userAccount =
+    accountDetailsRes?.user ||
+    accountDetailsRes?.data?.user ||
+    accountDetailsRes?.data ||
+    accountDetailsRes;
+  const bankName = userAccount?.bankName || "Wema Bank";
+  const accountNumber = userAccount?.accountNumber || "9817313891";
+  const accountName = userAccount?.accountName || "PACEPLOYTLTD/KAYODE IYANOYE";
+
+  const fundMutation = useMutation({
+    mutationFn: (payload: { amount: number }) => walletApi.initializePayment(payload),
+    onSuccess: async (res) => {
+      const link =
+        res?.paystackLink ||
+        res?.data?.paystackLink ||
+        res?.authorization_url ||
+        res?.data?.authorization_url;
+
+      Toast.show({
+        type: "success",
+        text1: "Payment Initialized",
+        text2: `₦${amount} top-up link created successfully.`,
+      });
+
+      if (link) {
+        try {
+          await Linking.openURL(link);
+        } catch (e) {
+          console.error("Failed to open Paystack link", e);
+        }
+      }
+      pNav.toWallet();
+    },
+    onError: (error: any) => {
+      Toast.show({
+        type: "error",
+        text1: "Payment Initialization Failed",
+        text2: error?.response?.data?.message || "Failed to initialize payment.",
+      });
+      pNav.toWallet();
+    },
+  });
+
+  const handleFund = () => {
+    const numAmt = Number(amount);
+    if (!numAmt || numAmt <= 0) {
+      Toast.show({
+        type: "error",
+        text1: "Invalid Amount",
+        text2: "Please enter a valid amount to fund.",
+      });
+      return;
+    }
+    fundMutation.mutate({ amount: numAmt });
+  };
+
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
       <PaveHeader title="Fund Wallet" onBack={() => pNav.goBack()} />
@@ -171,8 +262,8 @@ export function FundWalletScreen() {
         <View style={styles.methodRow}>
           {[
             { id: "bank", label: "Bank Transfer", icon: <Building size={16} color={method === "bank" ? "#FFFFFF" : "#374151"} /> },
-            { id: "card", label: "Debit Card", icon: <CreditCard size={16} color={method === "card" ? "#FFFFFF" : "#374151"} /> },
-            { id: "ussd", label: "USSD Code", icon: <Smartphone size={16} color={method === "ussd" ? "#FFFFFF" : "#374151"} /> },
+            { id: "card", label: "Paystack", icon: <DollarSign size={16} color={method === "card" ? "#FFFFFF" : "#374151"} /> },
+            // { id: "ussd", label: "USSD Code", icon: <Smartphone size={16} color={method === "ussd" ? "#FFFFFF" : "#374151"} /> },
           ].map((m) => (
             <TouchableOpacity
               key={m.id}
@@ -205,16 +296,18 @@ export function FundWalletScreen() {
             <View style={styles.bankDetailCard}>
               <View style={styles.bankDetailRow}>
                 <Text style={styles.detailLabel}>Bank Name</Text>
-                <Text style={styles.detailVal}>Wema Bank / PAVE</Text>
+                <Text style={styles.detailVal}>
+                  {bankName ? (bankName.toLowerCase().includes("pave") ? bankName : `${bankName} / PAVE`) : "Wema Bank / PAVE"}
+                </Text>
               </View>
               <View style={styles.bankDetailRow}>
                 <Text style={styles.detailLabel}>Account Number</Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <Text style={[styles.detailVal, { fontFamily: "monospace", fontSize: 16 }]}>
-                    9031 204 8871
+                    {accountNumber}
                   </Text>
                   <TouchableOpacity
-                    onPress={() => Alert.alert("Copied!", "Account number copied")}
+                    onPress={() => Toast.show({ type: "success", text1: "Copied!", text2: "Account number copied" })}
                   >
                     <Copy size={16} color="#3730A3" />
                   </TouchableOpacity>
@@ -222,7 +315,7 @@ export function FundWalletScreen() {
               </View>
               <View style={styles.bankDetailRow}>
                 <Text style={styles.detailLabel}>Account Name</Text>
-                <Text style={styles.detailVal}>Emeka Adeyemi - PAVE</Text>
+                <Text style={styles.detailVal}>{accountName}</Text>
               </View>
             </View>
           </View>
@@ -236,12 +329,11 @@ export function FundWalletScreen() {
               onChangeText={setAmount}
             />
             <PaveBtn
-              onPress={() => {
-                Alert.alert("Success 🎉", `₦${amount} added to your wallet!`);
-                pNav.toWallet();
-              }}
+              onPress={handleFund}
+              disabled={fundMutation.isPending}
+              loading={fundMutation.isPending}
             >
-              Proceed to Pay {fmt(Number(amount) || 0)}
+              <Text style={styles.methodTextActive}>Proceed to Pay {fmt(Number(amount) || 0)}</Text>
             </PaveBtn>
           </View>
         )}
@@ -253,69 +345,63 @@ export function FundWalletScreen() {
 // ─── Transfer Screen ─────────────────────────────────────────────────────────
 export function TransferScreen() {
   const [tab, setTab] = useState("bank");
-  const [accountNo, setAccountNo] = useState("0123456789");
-  const [bank, setBank] = useState("GTBank");
-  const [amount, setAmount] = useState("15000");
-  const [note, setNote] = useState("Project contribution");
-  const [pinModal, setPinModal] = useState(false);
-  const [pin, setPin] = useState("");
+  const [accountNo, setAccountNo] = useState("");
+  const [bank, setBank] = useState("");
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
   const pNav = usePaveRouter();
 
-  const confirmTransfer = () => {
-    setPinModal(false);
-    Alert.alert("Transfer Successful 🎉", `₦${amount} sent successfully to recipient!`);
-    pNav.toWallet();
+  const transferMutation = useMutation({
+    mutationFn: (payload: any) => walletApi.transferFunds(payload),
+    onSuccess: () => {
+      Toast.show({
+        type: "success",
+        text1: "Transfer Successful",
+        text2: `₦${amount} sent successfully to recipient!`,
+      });
+      pNav.toWallet();
+    },
+    onError: (error: any) => {
+      const errMsg = error?.response?.data?.message || "Transfer failed.";
+      Toast.show({
+        type: "error",
+        text1: "Transfer Failed",
+        text2: errMsg,
+      });
+    },
+  });
+
+  const handleTransfer = () => {
+    if (!accountNo || !amount) {
+      Toast.show({ type: "error", text1: "Missing Fields", text2: "Account number and amount are required" });
+      return;
+    }
+    transferMutation.mutate({
+      recipient: accountNo,
+      bankName: bank,
+      accountNumber: accountNo,
+      amount: Number(amount),
+      narration: note,
+    });
   };
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
       <PaveHeader title="Transfer Money" onBack={() => pNav.goBack()} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-        {/* Toggle PAVE user / Other Bank */}
-        <View style={styles.tabToggleRow}>
-          <TouchableOpacity
-            onPress={() => setTab("bank")}
-            style={[styles.toggleTab, tab === "bank" && styles.toggleTabActive]}
-          >
-            <Text style={[styles.toggleText, tab === "bank" && styles.toggleTextActive]}>
-              To Other Bank
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setTab("pave")}
-            style={[styles.toggleTab, tab === "pave" && styles.toggleTabActive]}
-          >
-            <Text style={[styles.toggleText, tab === "pave" && styles.toggleTextActive]}>
-              To PAVE Tag
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {tab === "bank" ? (
-          <>
-            <PaveInput
-              label="Account Number"
-              placeholder="0123456789"
-              type="number"
-              value={accountNo}
-              onChangeText={setAccountNo}
-            />
-            <PaveInput
-              label="Select Bank"
-              placeholder="e.g. GTBank, Zenith, Kuda"
-              value={bank}
-              onChangeText={setBank}
-            />
-          </>
-        ) : (
-          <PaveInput
-            label="PAVE Tag / Phone"
-            placeholder="@username or phone number"
-            value={accountNo}
-            onChangeText={setAccountNo}
-          />
-        )}
-
+        <PaveInput
+          label="Account Number"
+          placeholder="0123456789"
+          type="number"
+          value={accountNo}
+          onChangeText={setAccountNo}
+        />
+        <PaveInput
+          label="Bank Name"
+          placeholder="Select Bank"
+          value={bank}
+          onChangeText={setBank}
+        />
         <PaveInput
           label="Amount (₦)"
           placeholder="0.00"
@@ -323,231 +409,920 @@ export function TransferScreen() {
           value={amount}
           onChangeText={setAmount}
         />
-
         <PaveInput
-          label="Note / Remarks (Optional)"
-          placeholder="What is this for?"
+          label="Narration / Note (Optional)"
+          placeholder="What's this for?"
           value={note}
           onChangeText={setNote}
         />
-
         <View style={{ marginTop: 20 }}>
-          <PaveBtn onPress={() => setPinModal(true)}>
-            Continue to Transfer
+          <PaveBtn
+            onPress={handleTransfer}
+            disabled={transferMutation.isPending}
+            loading={transferMutation.isPending}
+          >
+            <Text style={styles.methodTextActive}>Send {fmt(Number(amount) || 0)}</Text>
           </PaveBtn>
         </View>
       </ScrollView>
-
-      {/* PIN Verification Modal */}
-      <Modal visible={pinModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <Text style={styles.modalTitle}>Confirm Transaction</Text>
-              <TouchableOpacity onPress={() => setPinModal(false)}>
-                <X size={20} color="#6B7280" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalSummaryBox}>
-              <Text style={{ fontSize: 12, color: "#6B7280" }}>Transfer Amount</Text>
-              <Text style={{ fontSize: 26, fontWeight: "800", color: "#3730A3" }}>
-                {fmt(Number(amount) || 0)}
-              </Text>
-              <Text style={{ fontSize: 13, color: "#374151", marginTop: 4 }}>
-                To: {accountNo} ({bank})
-              </Text>
-            </View>
-
-            <PaveInput
-              label="Enter 4-Digit Transaction PIN"
-              type="password"
-              placeholder="••••"
-              value={pin}
-              onChangeText={setPin}
-              icon={<Lock size={18} color="#9CA3AF" />}
-            />
-
-            <PaveBtn onPress={confirmTransfer} disabled={pin.length < 4}>
-              Authorize & Send
-            </PaveBtn>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
 
 // ─── Bills Screen ────────────────────────────────────────────────────────────
 export function BillsScreen() {
-  const [billType, setBillType] = useState("electricity");
-  const [provider, setProvider] = useState("IKEDC (Ikeja Electric)");
-  const [meterNo, setMeterNo] = useState("4500982312");
-  const [amount, setAmount] = useState("8500");
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [activeTab, setActiveTab] = useState<"airtime" | "data" | "tv" | "electricity" | "waec">("airtime");
   const pNav = usePaveRouter();
+
+  useEffect(() => {
+    if (params?.tab && ["airtime", "data", "tv", "electricity", "waec"].includes(params.tab as string)) {
+      setActiveTab(params.tab as any);
+    }
+  }, [params?.tab]);
+
+  // Shared Phone Input
+  const [phone, setPhone] = useState("");
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 1. AIRTIME
+  // ───────────────────────────────────────────────────────────────────────────
+  const [airtimeNetwork, setAirtimeNetwork] = useState("airtel");
+  const [airtimeAmount, setAirtimeAmount] = useState("500");
+  const airtimeNetworks = [
+    { id: "airtel", label: "Airtel" },
+    { id: "mtn", label: "MTN" },
+    { id: "glo", label: "Glo" },
+    { id: "9mobile", label: "9mobile" },
+  ];
+  const quickAmts = [100, 200, 500, 1000, 2000, 5000];
+
+  const airtimeMutation = useMutation({
+    mutationFn: (payload: any) => billsApi.buyAirtime(payload),
+    onSuccess: (res) => {
+      Toast.show({
+        type: "success",
+        text1: "Airtime Purchase Successful",
+        text2: res?.message || `₦${airtimeAmount} airtime sent to ${phone}`,
+      });
+      pNav.toWallet();
+    },
+    onError: (err: any) => {
+      Toast.show({
+        type: "error",
+        text1: "Airtime Purchase Failed",
+        text2: err?.response?.data?.message || err?.message || "Could not process airtime purchase.",
+      });
+    },
+  });
+
+  const handleBuyAirtime = () => {
+    if (!phone) {
+      Toast.show({ type: "error", text1: "Phone Required", text2: "Please enter a valid phone number" });
+      return;
+    }
+    airtimeMutation.mutate({
+      serviceID: airtimeNetwork.toLowerCase(),
+      phone,
+      amount: Number(airtimeAmount),
+    });
+  };
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 2. DATA
+  // ───────────────────────────────────────────────────────────────────────────
+  const [dataNetwork, setDataNetwork] = useState("airtel-data");
+  const [dataModalVisible, setDataModalVisible] = useState(false);
+  const [selectedDataVariation, setSelectedDataVariation] = useState<DataVariation | null>(null);
+
+  const dataNetworks = [
+    { id: "airtel-data", label: "Airtel" },
+    { id: "mtn-data", label: "MTN" },
+    { id: "glo-data", label: "Glo" },
+    { id: "9mobile-data", label: "9mobile" },
+  ];
+
+  const { data: dataBundlesRes, isFetching: isFetchingDataBundles } = useQuery({
+    queryKey: ["dataBundles", dataNetwork],
+    queryFn: () => billsApi.getDataDetails(dataNetwork),
+    enabled: activeTab === "data" || dataModalVisible,
+  });
+
+  const dataVariations: DataVariation[] =
+    dataBundlesRes?.data?.content?.variations || dataBundlesRes?.data?.variations || [];
+
+  const buyDataMutation = useMutation({
+    mutationFn: (payload: any) => billsApi.buyData(payload),
+    onSuccess: (res) => {
+      Toast.show({
+        type: "success",
+        text1: "Data Purchase Successful",
+        text2: res?.message || `Data plan recharged for ${phone}`,
+      });
+      pNav.toWallet();
+    },
+    onError: (err: any) => {
+      Toast.show({
+        type: "error",
+        text1: "Data Purchase Failed",
+        text2: err?.response?.data?.message || err?.message || "Could not process data purchase.",
+      });
+    },
+  });
+
+  const handleBuyData = () => {
+    if (!phone || !selectedDataVariation) {
+      Toast.show({ type: "error", text1: "Missing Fields", text2: "Please enter phone number and select a data plan." });
+      return;
+    }
+    buyDataMutation.mutate({
+      serviceID: dataNetwork,
+      phone,
+      amount: Number(selectedDataVariation.variation_amount),
+      variation_code: selectedDataVariation.variation_code,
+    });
+  };
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 3. TV SUBSCRIPTION
+  // ───────────────────────────────────────────────────────────────────────────
+  const [tvService, setTvService] = useState("dstv");
+  const [smartcardNo, setSmartcardNo] = useState("");
+  const [verifiedTvAccount, setVerifiedTvAccount] = useState<any>(null);
+  const [tvModalVisible, setTvModalVisible] = useState(false);
+  const [selectedTvVariation, setSelectedTvVariation] = useState<TvVariation | null>(null);
+
+  const tvServices = [
+    { id: "dstv", label: "DStv" },
+    { id: "gotv", label: "GOtv" },
+    { id: "startimes", label: "StarTimes" },
+  ];
+
+  const verifyTvMutation = useMutation({
+    mutationFn: (payload: any) => billsApi.verifyTvAccount(payload),
+    onSuccess: (res) => {
+      const content = res?.data?.content || res?.data;
+      if (content) {
+        setVerifiedTvAccount(content);
+        Toast.show({
+          type: "success",
+          text1: "Account Verified",
+          text2: `Name: ${content.Customer_Name || content.name || "Verified Customer"}`,
+        });
+      } else {
+        setVerifiedTvAccount(null);
+        Toast.show({ type: "error", text1: "Verification Failed", text2: "Invalid Smartcard Number" });
+      }
+    },
+    onError: (err: any) => {
+      setVerifiedTvAccount(null);
+      Toast.show({
+        type: "error",
+        text1: "Verification Failed",
+        text2: err?.response?.data?.message || "Could not verify Smartcard number",
+      });
+    },
+  });
+
+  // Auto-verify TV smartcard on input change
+  useEffect(() => {
+    const cleanSmartcard = smartcardNo.trim();
+    if (activeTab === "tv" && tvService && cleanSmartcard.length >= 8) {
+      const timer = setTimeout(() => {
+        verifyTvMutation.mutate({ serviceID: tvService, smartcardNumber: cleanSmartcard });
+      }, 500);
+      return () => clearTimeout(timer);
+    } else {
+      setVerifiedTvAccount(null);
+    }
+  }, [smartcardNo, tvService, activeTab]);
+
+  const { data: tvPackagesRes, isFetching: isFetchingTvPackages } = useQuery({
+    queryKey: ["tvPackages", tvService],
+    queryFn: () => billsApi.getTvDetails(tvService),
+    enabled: activeTab === "tv" || tvModalVisible,
+  });
+
+  const tvVariations: TvVariation[] =
+    tvPackagesRes?.data?.content?.variations || tvPackagesRes?.data?.variations || [];
+
+  const buyTvMutation = useMutation({
+    mutationFn: (payload: any) => billsApi.buyTvSubscription(payload),
+    onSuccess: (res) => {
+      Toast.show({
+        type: "success",
+        text1: "TV Subscription Successful",
+        text2: res?.message || `TV package activated for ${smartcardNo}`,
+      });
+      pNav.toWallet();
+    },
+    onError: (err: any) => {
+      Toast.show({
+        type: "error",
+        text1: "TV Subscription Failed",
+        text2: err?.response?.data?.message || err?.message || "Could not process TV subscription.",
+      });
+    },
+  });
+
+  const handleBuyTv = () => {
+    if (!smartcardNo || !selectedTvVariation || !phone) {
+      Toast.show({ type: "error", text1: "Missing Fields", text2: "Please enter smartcard, select package, and enter phone number." });
+      return;
+    }
+    buyTvMutation.mutate({
+      serviceID: tvService,
+      smartcardNumber: smartcardNo,
+      phone,
+      amount: Number(selectedTvVariation.variation_amount),
+      variation_code: selectedTvVariation.variation_code,
+    });
+  };
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 4. ELECTRICITY
+  // ───────────────────────────────────────────────────────────────────────────
+  const [discoService, setDiscoService] = useState("ikeja-electric");
+  const [meterType, setMeterType] = useState<"prepaid" | "postpaid">("prepaid");
+  const [meterNo, setMeterNo] = useState("");
+  const [elecAmount, setElecAmount] = useState("1000");
+  const [verifiedNepaAccount, setVerifiedNepaAccount] = useState<any>(null);
+
+  const discos = [
+    { id: "ikeja-electric", label: "Ikeja Electric" },
+    { id: "eko-electric", label: "Eko Electric" },
+    { id: "abuja-electric", label: "Abuja Electric" },
+    { id: "ibadan-electric", label: "Ibadan Electric" },
+    { id: "enugu-electric", label: "Enugu Electric" },
+    { id: "kano-electric", label: "Kano Electric" },
+    { id: "portharcourt-electric", label: "Port Harcourt Electric" },
+  ];
+
+  const verifyNepaMutation = useMutation({
+    mutationFn: (payload: any) => billsApi.verifyNepaAccount(payload),
+    onSuccess: (res) => {
+      const content = res?.data?.content || res?.data;
+      setVerifiedNepaAccount(content);
+      Toast.show({
+        type: "success",
+        text1: "Meter Verified",
+        text2: `Customer: ${content?.Customer_Name || content?.name || "Verified Meter"}`,
+      });
+    },
+    onError: (err: any) => {
+      setVerifiedNepaAccount(null);
+      Toast.show({
+        type: "error",
+        text1: "Meter Verification Failed",
+        text2: err?.response?.data?.message || "Invalid Meter Number",
+      });
+    },
+  });
+
+  // Auto-verify Electricity Meter on input change
+  useEffect(() => {
+    const cleanMeter = meterNo.trim();
+    if (activeTab === "electricity" && discoService && cleanMeter.length >= 8) {
+      const timer = setTimeout(() => {
+        verifyNepaMutation.mutate({
+          serviceID: discoService,
+          meterNumber: cleanMeter,
+          type: meterType,
+        });
+      }, 500);
+      return () => clearTimeout(timer);
+    } else {
+      setVerifiedNepaAccount(null);
+    }
+  }, [meterNo, discoService, meterType, activeTab]);
+
+  const buyElectricityMutation = useMutation({
+    mutationFn: (payload: any) => billsApi.buyElectricity(payload),
+    onSuccess: (res) => {
+      Toast.show({
+        type: "success",
+        text1: "Electricity Purchase Successful",
+        text2: res?.message || `Electricity token generated for meter ${meterNo}`,
+      });
+      pNav.toWallet();
+    },
+    onError: (err: any) => {
+      Toast.show({
+        type: "error",
+        text1: "Electricity Purchase Failed",
+        text2: err?.response?.data?.message || err?.message || "Could not process electricity payment.",
+      });
+    },
+  });
+
+  const handleBuyElectricity = () => {
+    if (!meterNo || !phone || !elecAmount) {
+      Toast.show({ type: "error", text1: "Missing Fields", text2: "Please enter meter number, phone, and amount." });
+      return;
+    }
+    buyElectricityMutation.mutate({
+      serviceID: discoService,
+      meterNumber: meterNo,
+      phone,
+      amount: Number(elecAmount),
+      variation_code: meterType,
+    });
+  };
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 5. WAEC PIN
+  // ───────────────────────────────────────────────────────────────────────────
+  const [waecQuantity, setWaecQuantity] = useState("1");
+
+  const { data: waecDetailsRes, isLoading: isLoadingWaecDetails } = useQuery({
+    queryKey: ["waecDetails"],
+    queryFn: () => billsApi.getWaecDetails(),
+    enabled: activeTab === "waec",
+  });
+
+  const waecVariations =
+    waecDetailsRes?.data?.content?.variations || waecDetailsRes?.data?.variations || [];
+  const waecVariation = waecVariations[0] || { variation_code: "waecdirect", name: "WASSCE/GCE Result Checker PIN", variation_amount: "900.00" };
+  const waecUnitPrice = Number(waecVariation.variation_amount) || 900;
+  const waecTotalAmount = waecUnitPrice * (Number(waecQuantity) || 1);
+
+  const buyWaecMutation = useMutation({
+    mutationFn: (payload: any) => billsApi.buyWaecPin(payload),
+    onSuccess: (res) => {
+      Toast.show({
+        type: "success",
+        text1: "WAEC PIN Purchase Successful",
+        text2: res?.message || `${waecQuantity} WAEC PIN(s) sent to ${phone}`,
+      });
+      pNav.toWallet();
+    },
+    onError: (err: any) => {
+      Toast.show({
+        type: "error",
+        text1: "WAEC PIN Purchase Failed",
+        text2: err?.response?.data?.message || err?.message || "Could not process WAEC PIN purchase.",
+      });
+    },
+  });
+
+  const handleBuyWaec = () => {
+    if (!phone) {
+      Toast.show({ type: "error", text1: "Phone Required", text2: "Please enter phone number to receive PIN." });
+      return;
+    }
+    buyWaecMutation.mutate({
+      phone,
+      amount: waecTotalAmount,
+      variation_code: waecVariation.variation_code || "waecdirect",
+      quantity: String(waecQuantity),
+    });
+  };
+
+  const tabs = [
+    { id: "airtime", label: "Airtime" },
+    { id: "data", label: "Data" },
+    { id: "tv", label: "Cable TV" },
+    { id: "electricity", label: "Electricity" },
+    { id: "waec", label: "WAEC Pin" },
+  ];
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
-      <PaveHeader title="Pay Utility Bills" onBack={() => pNav.goBack()} />
+      <PaveHeader title="Bills & Utilities" onBack={() => pNav.goBack()} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
         {/* Bill Category Pills */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: "row" }}>
-          {[
-            { id: "electricity", label: "Electricity ⚡" },
-            { id: "cable", label: "Cable TV 📺" },
-            { id: "internet", label: "Internet 🌐" },
-            { id: "water", label: "Water 💧" },
-          ].map((c) => (
+        {/* <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: "row" }}>
+          {tabs.map((c) => (
             <TouchableOpacity
               key={c.id}
-              onPress={() => setBillType(c.id)}
+              onPress={() => setActiveTab(c.id as any)}
               style={[
                 styles.pillBtn,
-                billType === c.id && styles.pillBtnActive,
+                activeTab === c.id && styles.pillBtnActive,
               ]}
             >
               <Text
                 style={[
                   styles.pillText,
-                  billType === c.id && styles.pillTextActive,
+                  activeTab === c.id && styles.pillTextActive,
                 ]}
               >
                 {c.label}
               </Text>
             </TouchableOpacity>
           ))}
-        </ScrollView>
+        </ScrollView> */}
 
-        <PaveInput
-          label="Service Provider"
-          placeholder="Select Provider"
-          value={provider}
-          onChangeText={setProvider}
-        />
+        {/* ─── AIRTIME TAB ─── */}
+        {activeTab === "airtime" && (
+          <View style={{ gap: 16 }}>
+            <Text style={styles.sectionLabel}>Select Network</Text>
+            <View style={styles.telcoRow}>
+              {airtimeNetworks.map((n) => (
+                <TouchableOpacity
+                  key={n.id}
+                  onPress={() => setAirtimeNetwork(n.id)}
+                  style={[
+                    styles.telcoBtn,
+                    airtimeNetwork === n.id && styles.telcoBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.telcoText,
+                      airtimeNetwork === n.id && styles.telcoTextActive,
+                    ]}
+                  >
+                    {n.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
 
-        <PaveInput
-          label="Meter / Smartcard Number"
-          placeholder="Enter Account Number"
-          type="number"
-          value={meterNo}
-          onChangeText={setMeterNo}
-        />
+            <PaveInput
+              label="Phone Number"
+              placeholder="08012345678"
+              type="tel"
+              value={phone}
+              onChangeText={setPhone}
+              icon={<Phone size={18} color="#9CA3AF" />}
+            />
 
-        <PaveInput
-          label="Amount (₦)"
-          placeholder="0.00"
-          type="number"
-          value={amount}
-          onChangeText={setAmount}
-        />
+            <View>
+              <Text style={styles.sectionLabel}>Select Amount</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {quickAmts.map((a) => (
+                  <TouchableOpacity
+                    key={a}
+                    onPress={() => setAirtimeAmount(a.toString())}
+                    style={[
+                      styles.quickAmtPill,
+                      airtimeAmount === a.toString() && styles.quickAmtPillActive,
+                      { width: "30%" },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickAmtText,
+                        airtimeAmount === a.toString() && styles.quickAmtTextActive,
+                      ]}
+                    >
+                      ₦{a}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
 
-        <View style={{ marginTop: 20 }}>
-          <PaveBtn
-            onPress={() => {
-              Alert.alert("Payment Successful 🎉", `Bill payment of ₦${amount} processed!`);
-              pNav.toWallet();
-            }}
-          >
-            Pay {fmt(Number(amount) || 0)} Now
-          </PaveBtn>
-        </View>
+            <PaveInput
+              label="Custom Amount (₦)"
+              placeholder="Enter amount"
+              type="number"
+              value={airtimeAmount}
+              onChangeText={setAirtimeAmount}
+            />
+
+            <View style={{ marginTop: 10 }}>
+              <PaveBtn
+                onPress={handleBuyAirtime}
+                disabled={airtimeMutation.isPending}
+                loading={airtimeMutation.isPending}
+              >
+                <Text style={styles.methodTextActive}>Buy Airtime</Text>
+              </PaveBtn>
+            </View>
+          </View>
+        )}
+
+        {/* ─── DATA TAB ─── */}
+        {activeTab === "data" && (
+          <View style={{ gap: 16 }}>
+            <Text style={styles.sectionLabel}>Select Network</Text>
+            <View style={styles.telcoRow}>
+              {dataNetworks.map((n) => (
+                <TouchableOpacity
+                  key={n.id}
+                  onPress={() => {
+                    setDataNetwork(n.id);
+                    setSelectedDataVariation(null);
+                  }}
+                  style={[
+                    styles.telcoBtn,
+                    dataNetwork === n.id && styles.telcoBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.telcoText,
+                      dataNetwork === n.id && styles.telcoTextActive,
+                    ]}
+                  >
+                    {n.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <PaveInput
+              label="Phone Number"
+              placeholder="08012345678"
+              type="tel"
+              value={phone}
+              onChangeText={setPhone}
+              icon={<Phone size={18} color="#9CA3AF" />}
+            />
+
+            <View>
+              <Text style={styles.sectionLabel}>Data Bundle</Text>
+              <TouchableOpacity
+                onPress={() => setDataModalVisible(true)}
+                style={styles.pickerSelectorBtn}
+              >
+                <Text style={selectedDataVariation ? styles.pickerSelectedText : styles.pickerPlaceholderText} numberOfLines={1}>
+                  {selectedDataVariation
+                    ? `${selectedDataVariation.name} - ₦${selectedDataVariation.variation_amount}`
+                    : "Tap to select Data Bundle"}
+                </Text>
+                <ChevronDown size={20} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ marginTop: 10 }}>
+              <PaveBtn
+                onPress={handleBuyData}
+                disabled={buyDataMutation.isPending}
+                loading={buyDataMutation.isPending}
+              >
+                <Text style={styles.methodTextActive}>
+                  Pay {selectedDataVariation ? `₦${selectedDataVariation.variation_amount}` : ""} Now
+                </Text>
+              </PaveBtn>
+            </View>
+          </View>
+        )}
+
+        {/* ─── TV TAB ─── */}
+        {activeTab === "tv" && (
+          <View style={{ gap: 16 }}>
+            <Text style={styles.sectionLabel}>Select TV Provider</Text>
+            <View style={styles.telcoRow}>
+              {tvServices.map((s) => (
+                <TouchableOpacity
+                  key={s.id}
+                  onPress={() => {
+                    setTvService(s.id);
+                    setVerifiedTvAccount(null);
+                    setSelectedTvVariation(null);
+                  }}
+                  style={[
+                    styles.telcoBtn,
+                    tvService === s.id && styles.telcoBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.telcoText,
+                      tvService === s.id && styles.telcoTextActive,
+                    ]}
+                  >
+                    {s.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={{ gap: 8 }}>
+              <PaveInput
+                label="Smartcard / IUC Number"
+                placeholder="Enter Smartcard Number"
+                type="number"
+                value={smartcardNo}
+                onChangeText={(val) => {
+                  setSmartcardNo(val);
+                }}
+              />
+              {verifyTvMutation.isPending && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
+                  <ActivityIndicator size="small" color="#059669" />
+                  <Text style={{ fontSize: 12, color: "#059669", fontWeight: "500" }}>Verifying smartcard number...</Text>
+                </View>
+              )}
+            </View>
+
+            {verifiedTvAccount && (
+              <View style={styles.verificationCard}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <CheckCircle size={16} color="#059669" />
+                  <Text style={styles.verifyTitle}>Account Verified</Text>
+                </View>
+                <Text style={styles.verifyName}>{verifiedTvAccount.Customer_Name || verifiedTvAccount.name}</Text>
+                {verifiedTvAccount.Status && (
+                  <Text style={styles.verifySub}>Status: {verifiedTvAccount.Status}</Text>
+                )}
+              </View>
+            )}
+
+            <View>
+              <Text style={styles.sectionLabel}>Subscription Package</Text>
+              <TouchableOpacity
+                onPress={() => setTvModalVisible(true)}
+                style={styles.pickerSelectorBtn}
+              >
+                <Text style={selectedTvVariation ? styles.pickerSelectedText : styles.pickerPlaceholderText} numberOfLines={1}>
+                  {selectedTvVariation
+                    ? `${selectedTvVariation.name} - ₦${selectedTvVariation.variation_amount}`
+                    : "Tap to select Package"}
+                </Text>
+                <ChevronDown size={20} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
+
+            <PaveInput
+              label="Phone Number"
+              placeholder="08012345678"
+              type="tel"
+              value={phone}
+              onChangeText={setPhone}
+              icon={<Phone size={18} color="#9CA3AF" />}
+            />
+
+            <View style={{ marginTop: 10 }}>
+              <PaveBtn
+                onPress={handleBuyTv}
+                disabled={buyTvMutation.isPending}
+                loading={buyTvMutation.isPending}
+              >
+                <Text style={styles.methodTextActive}>
+                  Subscribe {selectedTvVariation ? `(₦${selectedTvVariation.variation_amount})` : ""}
+                </Text>
+              </PaveBtn>
+            </View>
+          </View>
+        )}
+
+        {/* ─── ELECTRICITY TAB ─── */}
+        {activeTab === "electricity" && (
+          <View style={{ gap: 16 }}>
+            <PaveInput
+              label="Electricity Provider (DISCO)"
+              placeholder="Select Disco"
+              value={discos.find((d) => d.id === discoService)?.label || discoService}
+              onChangeText={(val) => setDiscoService(val)}
+            />
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ alignItems: "center" }}
+              style={{ flexGrow: 0, paddingVertical: 4 }}
+            >
+              {discos.map((d) => (
+                <TouchableOpacity
+                  key={d.id}
+                  onPress={() => {
+                    setDiscoService(d.id);
+                  }}
+                  style={[
+                    styles.pillBtn,
+                    discoService === d.id && styles.pillBtnActive,
+                  ]}
+                >
+                  <Text style={[styles.pillText, discoService === d.id && styles.pillTextActive]}>
+                    {d.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={{ gap: 8 }}>
+              <Text style={styles.sectionLabel}>Meter Type</Text>
+              <View style={styles.telcoRow}>
+                <TouchableOpacity
+                  onPress={() => setMeterType("prepaid")}
+                  style={[styles.telcoBtn, meterType === "prepaid" && styles.telcoBtnActive]}
+                >
+                  <Text style={[styles.telcoText, meterType === "prepaid" && styles.telcoTextActive]}>
+                    Prepaid
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setMeterType("postpaid")}
+                  style={[styles.telcoBtn, meterType === "postpaid" && styles.telcoBtnActive]}
+                >
+                  <Text style={[styles.telcoText, meterType === "postpaid" && styles.telcoTextActive]}>
+                    Postpaid
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={{ gap: 8 }}>
+              <PaveInput
+                label="Meter Number"
+                placeholder="Enter Meter Number"
+                type="number"
+                value={meterNo}
+                onChangeText={(val) => {
+                  setMeterNo(val);
+                }}
+              />
+              {verifyNepaMutation.isPending && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
+                  <ActivityIndicator size="small" color="#059669" />
+                  <Text style={{ fontSize: 12, color: "#059669", fontWeight: "500" }}>Verifying meter number...</Text>
+                </View>
+              )}
+            </View>
+
+            {verifiedNepaAccount && (
+              <View style={styles.verificationCard}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <CheckCircle size={16} color="#059669" />
+                  <Text style={styles.verifyTitle}>Meter Verified</Text>
+                </View>
+                <Text style={styles.verifyName}>{verifiedNepaAccount.Customer_Name || verifiedNepaAccount.name}</Text>
+                {verifiedNepaAccount.Address && (
+                  <Text style={styles.verifySub}>{verifiedNepaAccount.Address}</Text>
+                )}
+              </View>
+            )}
+
+            <PaveInput
+              label="Phone Number"
+              placeholder="08012345678"
+              type="tel"
+              value={phone}
+              onChangeText={setPhone}
+              icon={<Phone size={18} color="#9CA3AF" />}
+            />
+
+            <PaveInput
+              label="Amount (₦)"
+              placeholder="1000"
+              type="number"
+              value={elecAmount}
+              onChangeText={setElecAmount}
+            />
+
+            <View style={{ marginTop: 10 }}>
+              <PaveBtn
+                onPress={handleBuyElectricity}
+                disabled={buyElectricityMutation.isPending}
+                loading={buyElectricityMutation.isPending}
+              >
+                <Text style={styles.methodTextActive}>Purchase Electricity Token</Text>
+              </PaveBtn>
+            </View>
+          </View>
+        )}
+
+        {/* ─── WAEC TAB ─── */}
+        {activeTab === "waec" && (
+          <View style={{ gap: 16 }}>
+            <View style={styles.verificationCard}>
+              <Text style={styles.verifyName}>{waecVariation.name || "WAEC Result Checker PIN"}</Text>
+              <Text style={styles.verifySub}>Unit Price: ₦{waecUnitPrice}</Text>
+            </View>
+
+            <PaveInput
+              label="Quantity (Number of PINs)"
+              placeholder="1"
+              type="number"
+              value={waecQuantity}
+              onChangeText={setWaecQuantity}
+            />
+
+            <PaveInput
+              label="Phone Number (PIN will be sent via SMS)"
+              placeholder="08012345678"
+              type="tel"
+              value={phone}
+              onChangeText={setPhone}
+              icon={<Phone size={18} color="#9CA3AF" />}
+            />
+
+            <View style={styles.bankDetailCard}>
+              <View style={styles.bankDetailRow}>
+                <Text style={styles.detailLabel}>Total Amount:</Text>
+                <Text style={styles.detailVal}>₦{waecTotalAmount}</Text>
+              </View>
+            </View>
+
+            <View style={{ marginTop: 10 }}>
+              <PaveBtn
+                onPress={handleBuyWaec}
+                disabled={buyWaecMutation.isPending || isLoadingWaecDetails}
+                loading={buyWaecMutation.isPending}
+              >
+                <Text style={styles.methodTextActive}>Buy {waecQuantity} WAEC PIN(s)</Text>
+              </PaveBtn>
+            </View>
+          </View>
+        )}
       </ScrollView>
+
+      {/* ─── DATA BUNDLE MODAL ─── */}
+      <Modal
+        visible={dataModalVisible}
+        animationType="slide"
+        transparent={true}
+        statusBarTranslucent={true}
+        onRequestClose={() => setDataModalVisible(false)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setDataModalVisible(false)}>
+          <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <Text style={styles.modalTitle}>Select Data Plan</Text>
+              <TouchableOpacity onPress={() => setDataModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <X size={20} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
+
+            {isFetchingDataBundles ? (
+              <View style={{ padding: 40, alignItems: "center" }}>
+                <ActivityIndicator size="small" color="#059669" />
+                <Text style={{ marginTop: 10, color: "#6B7280", fontSize: 13 }}>Fetching data bundles...</Text>
+              </View>
+            ) : dataVariations.length === 0 ? (
+              <View style={{ padding: 40, alignItems: "center" }}>
+                <Text style={{ color: "#6B7280", fontSize: 13 }}>No data plans found for this network.</Text>
+              </View>
+            ) : (
+              <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={true} contentContainerStyle={{ paddingBottom: 20 }}>
+                {dataVariations.map((item) => (
+                  <TouchableOpacity
+                    key={item.variation_code}
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      setSelectedDataVariation(item);
+                      setDataModalVisible(false);
+                    }}
+                    style={styles.variationItem}
+                  >
+                    <Text style={styles.variationName}>{item.name}</Text>
+                    <Text style={styles.variationPrice}>₦{item.variation_amount}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ─── TV PACKAGE MODAL ─── */}
+      <Modal
+        visible={tvModalVisible}
+        animationType="slide"
+        transparent={true}
+        statusBarTranslucent={true}
+        onRequestClose={() => setTvModalVisible(false)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setTvModalVisible(false)}>
+          <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <Text style={styles.modalTitle}>Select TV Package</Text>
+              <TouchableOpacity onPress={() => setTvModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <X size={20} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
+
+            {isFetchingTvPackages ? (
+              <View style={{ padding: 40, alignItems: "center" }}>
+                <ActivityIndicator size="small" color="#059669" />
+                <Text style={{ marginTop: 10, color: "#6B7280", fontSize: 13 }}>Fetching TV packages...</Text>
+              </View>
+            ) : tvVariations.length === 0 ? (
+              <View style={{ padding: 40, alignItems: "center" }}>
+                <Text style={{ color: "#6B7280", fontSize: 13 }}>No packages found for this provider.</Text>
+              </View>
+            ) : (
+              <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={true} contentContainerStyle={{ paddingBottom: 20 }}>
+                {tvVariations.map((item) => (
+                  <TouchableOpacity
+                    key={item.variation_code}
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      setSelectedTvVariation(item);
+                      setTvModalVisible(false);
+                    }}
+                    style={styles.variationItem}
+                  >
+                    <Text style={styles.variationName}>{item.name}</Text>
+                    <Text style={styles.variationPrice}>₦{item.variation_amount}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
 
-// ─── Airtime & Data Screen ──────────────────────────────────────────────────
+// ─── Airtime Screen ──────────────────────────────────────────────────────────
 export function AirtimeScreen() {
-  const [telco, setTelco] = useState("MTN");
-  const [phone, setPhone] = useState("08012345678");
-  const [amount, setAmount] = useState("2000");
-  const pNav = usePaveRouter();
-
-  const telcos = ["MTN", "Airtel", "Glo", "9mobile"];
-  const quickAmts = [500, 1000, 2000, 5000];
-
-  return (
-    <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
-      <PaveHeader title="Airtime & Data" onBack={() => pNav.goBack()} />
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-        <Text style={styles.sectionLabel}>Select Network</Text>
-        <View style={styles.telcoRow}>
-          {telcos.map((t) => (
-            <TouchableOpacity
-              key={t}
-              onPress={() => setTelco(t)}
-              style={[
-                styles.telcoBtn,
-                telco === t && styles.telcoBtnActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.telcoText,
-                  telco === t && styles.telcoTextActive,
-                ]}
-              >
-                {t}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <PaveInput
-          label="Phone Number"
-          placeholder="08012345678"
-          type="tel"
-          value={phone}
-          onChangeText={setPhone}
-          icon={<Phone size={18} color="#9CA3AF" />}
-        />
-
-        <View>
-          <Text style={styles.sectionLabel}>Select Amount</Text>
-          <View style={styles.quickAmtsRow}>
-            {quickAmts.map((a) => (
-              <TouchableOpacity
-                key={a}
-                onPress={() => setAmount(a.toString())}
-                style={[
-                  styles.quickAmtPill,
-                  amount === a.toString() && styles.quickAmtPillActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.quickAmtText,
-                    amount === a.toString() && styles.quickAmtTextActive,
-                  ]}
-                >
-                  ₦{a}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
-        <PaveInput
-          label="Custom Amount (₦)"
-          placeholder="Enter custom amount"
-          type="number"
-          value={amount}
-          onChangeText={setAmount}
-        />
-
-        <View style={{ marginTop: 20 }}>
-          <PaveBtn
-            onPress={() => {
-              Alert.alert("Airtime Sent 🎉", `₦${amount} ${telco} airtime recharged to ${phone}!`);
-              pNav.toWallet();
-            }}
-          >
-            Buy {telco} Airtime
-          </PaveBtn>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
-  );
+  return <BillsScreen />;
 }
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
@@ -608,10 +1383,12 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   contentPadding: {
+    flex: 1,
     paddingHorizontal: 20,
     marginTop: -16,
     backgroundColor: "#F9FAFB",
     paddingTop: 16,
+    paddingBottom: 40,
   },
   actionsCard: {
     backgroundColor: "#FFFFFF",
@@ -732,11 +1509,11 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: "#E5E7EB",
-    backgroundColor: "#F9FAFB",
+    backgroundColor: "#FFFFFF",
   },
   methodBtnActive: {
-    borderColor: "#3730A3",
-    backgroundColor: "#3730A3",
+    borderColor: "#059669",
+    backgroundColor: "#059669",
   },
   methodText: {
     fontSize: 12,
@@ -751,14 +1528,16 @@ const styles = StyleSheet.create({
   },
   bankNotice: {
     fontSize: 13,
-    color: "#6B7280",
+    color: "#4B5563",
     lineHeight: 18,
   },
   bankDetailCard: {
-    backgroundColor: "#F1F3FB",
+    backgroundColor: "#F9FAFB",
     borderRadius: 16,
     padding: 16,
     gap: 12,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
   },
   bankDetailRow: {
     flexDirection: "row",
@@ -777,7 +1556,7 @@ const styles = StyleSheet.create({
   tabToggleRow: {
     flexDirection: "row",
     backgroundColor: "#F1F3FB",
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 4,
   },
   toggleTab: {
@@ -806,18 +1585,39 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 24,
-    gap: 16,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: Platform.OS === "ios" ? 36 : 24,
+    maxHeight: "80%",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 10,
+    gap: 12,
   },
   modalTitle: {
     fontSize: 18,
     fontWeight: "700",
     color: "#0D0F1C",
   },
+  emptyCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#F1F3FB",
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#6B7280",
+  },
   modalSummaryBox: {
     backgroundColor: "#F1F3FB",
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 16,
+    padding: 16,
     alignItems: "center",
   },
   pillBtn: {
@@ -828,7 +1628,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   pillBtnActive: {
-    backgroundColor: "#3730A3",
+    backgroundColor: "#059669",
   },
   pillText: {
     fontSize: 13,
@@ -857,16 +1657,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   telcoBtnActive: {
-    borderColor: "#3730A3",
-    backgroundColor: "#EEF2FF",
+    borderColor: "#059669",
+    backgroundColor: "#ECFDF5",
   },
   telcoText: {
     fontSize: 13,
-    fontWeight: "700",
+    fontWeight: "600",
     color: "#374151",
   },
   telcoTextActive: {
-    color: "#3730A3",
+    color: "#059669",
   },
   quickAmtsRow: {
     flexDirection: "row",
@@ -875,12 +1675,12 @@ const styles = StyleSheet.create({
   quickAmtPill: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: "#F1F3FB",
     alignItems: "center",
   },
   quickAmtPillActive: {
-    backgroundColor: "#3730A3",
+    backgroundColor: "#059669",
   },
   quickAmtText: {
     fontSize: 13,
@@ -889,5 +1689,70 @@ const styles = StyleSheet.create({
   },
   quickAmtTextActive: {
     color: "#FFFFFF",
+  },
+  pickerSelectorBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  pickerSelectedText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#0D0F1C",
+    flex: 1,
+  },
+  pickerPlaceholderText: {
+    fontSize: 14,
+    color: "#9CA3AF",
+    flex: 1,
+  },
+  verificationCard: {
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    borderRadius: 12,
+    padding: 14,
+    gap: 4,
+  },
+  verifyTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#059669",
+    textTransform: "uppercase",
+  },
+  verifyName: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#065F46",
+  },
+  verifySub: {
+    fontSize: 12,
+    color: "#047857",
+  },
+  variationItem: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
+  variationName: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#1F2937",
+    flex: 1,
+    paddingRight: 10,
+  },
+  variationPrice: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#059669",
   },
 });

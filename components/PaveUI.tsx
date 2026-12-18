@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ViewStyle,
+  ActivityIndicator,
 } from "react-native";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react-native";
 import Svg, { Path, Defs, LinearGradient, Stop, Circle, G, Text as SvgText } from "react-native-svg";
@@ -18,6 +19,7 @@ interface PaveBtnProps {
   full?: boolean;
   small?: boolean;
   disabled?: boolean;
+  loading?: boolean;
   style?: ViewStyle;
 }
 
@@ -28,6 +30,7 @@ export function PaveBtn({
   full = true,
   small = false,
   disabled = false,
+  loading = false,
   style,
 }: PaveBtnProps) {
   const getVariantStyles = () => {
@@ -54,16 +57,18 @@ export function PaveBtn({
     <TouchableOpacity
       activeOpacity={0.8}
       onPress={onPress}
-      disabled={disabled}
+      disabled={disabled || loading}
       style={[
         styles.btnBase,
         small ? styles.btnSmall : full ? styles.btnFull : styles.btnNormal,
         { backgroundColor: v.bg, borderColor: v.border, borderWidth: variant === "outline" ? 2 : 0 },
-        disabled && { opacity: 0.5 },
+        (disabled || loading) && { opacity: 0.6 },
         style,
       ]}
     >
-      {typeof children === "string" ? (
+      {loading ? (
+        <ActivityIndicator size="small" color={v.text} />
+      ) : typeof children === "string" ? (
         <Text style={[styles.btnText, small && styles.btnTextSmall, { color: v.text }]}>
           {children}
         </Text>

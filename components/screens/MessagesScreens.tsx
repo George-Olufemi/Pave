@@ -9,14 +9,21 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Send, Users } from "lucide-react-native";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { MOCK_MESSAGES, MOCK_CHAT, ChatMessage } from "@/constants/pave-data";
 import { PaveHeader, PaveAvatar, PaveBadge } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { messagesApi } from "@/api";
 
 // ─── Messages List Screen ────────────────────────────────────────────────────
 export function MessagesScreen() {
   const [search, setSearch] = useState("");
   const pNav = usePaveRouter();
+
+  const { data: convData } = useQuery({
+    queryKey: ["conversations"],
+    queryFn: messagesApi.getConversations,
+  });
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
@@ -80,6 +87,15 @@ export function ChatScreen() {
   const [text, setText] = useState("");
   const pNav = usePaveRouter();
 
+  const { data: chatData } = useQuery({
+    queryKey: ["chatMessages", "1"],
+    queryFn: () => messagesApi.getMessages("1"),
+  });
+
+  const sendMutation = useMutation({
+    mutationFn: (payload: any) => messagesApi.sendMessage(payload),
+  });
+
   const sendMessage = () => {
     if (!text.trim()) return;
     const newMsg: ChatMessage = {
@@ -89,6 +105,7 @@ export function ChatScreen() {
       time: "Just now",
     };
     setMessages([...messages, newMsg]);
+    sendMutation.mutate({ conversationId: "1", text });
     setText("");
   };
 
@@ -154,9 +171,14 @@ export function GroupChatScreen() {
   const [text, setText] = useState("");
   const pNav = usePaveRouter();
 
+  const sendGroupMutation = useMutation({
+    mutationFn: (payload: any) => messagesApi.sendGroupMessage(payload),
+  });
+
   const sendMsg = () => {
     if (!text.trim()) return;
     setMessages([...messages, { id: Date.now().toString(), from: "me", text, time: "Just now" }]);
+    sendGroupMutation.mutate({ groupId: "group_1", text });
     setText("");
   };
 

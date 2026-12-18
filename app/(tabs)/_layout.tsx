@@ -63,13 +63,13 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => <ShoppingBag size={size || 22} color={color} />,
         }}
       />
-      <Tabs.Screen
+      {/* <Tabs.Screen
         name="messages"
         options={{
           title: "Messages",
           tabBarIcon: ({ color, size }) => <MessageCircle size={size || 22} color={color} />,
         }}
-      />
+      /> */}
       <Tabs.Screen
         name="profile"
         options={{

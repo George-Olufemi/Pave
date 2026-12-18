@@ -10,29 +10,64 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowDownLeft, ArrowUpRight, X, CheckCircle } from "lucide-react-native";
-import { MOCK_TRANSACTIONS, Transaction, fmt } from "@/constants/pave-data";
+import { useQuery } from "@tanstack/react-query";
+import {
+  fmt,
+  ApiTransaction,
+  isCreditTransaction,
+  formatTxDate,
+} from "@/constants/pave-data";
 import { PaveHeader, PaveBadge } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { transactionsApi } from "@/api";
 
 export function TransactionsScreen() {
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
+  const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
   const pNav = usePaveRouter();
 
-  const filters = ["All", "Credit", "Debit", "Savings", "Bills"];
+  const { data: txData } = useQuery({
+    queryKey: ["transactions"],
+    queryFn: transactionsApi.getTransactions,
+  });
 
-  const filteredTx = MOCK_TRANSACTIONS.filter((t) => {
+  const { data: singleTxData } = useQuery({
+    queryKey: ["transactionDetail", selectedTxId],
+    queryFn: () => transactionsApi.getById(selectedTxId!),
+    enabled: !!selectedTxId,
+  });
+
+  const transactionsList: ApiTransaction[] =
+    txData?.transactions || txData?.data?.transactions || txData?.data || [];
+
+  const selectedTx: ApiTransaction | null =
+    singleTxData?.transaction ||
+    singleTxData?.data ||
+    transactionsList.find((t) => t.id === selectedTxId) ||
+    null;
+
+  const filters = ["All", "Credit", "Debit", "Purchase", "Bills"];
+
+  const filteredTx = transactionsList.filter((t) => {
+    const isCredit = isCreditTransaction(t);
+    const desc = t.description || t.transactionType || "Transaction";
+    const category = t.type || t.transactionType || "";
+
     const matchesFilter =
       filter === "All"
         ? true
         : filter === "Credit"
-        ? t.type === "credit"
+        ? isCredit
         : filter === "Debit"
-        ? t.type === "debit"
-        : t.category.toLowerCase() === filter.toLowerCase();
+        ? !isCredit
+        : filter === "Purchase"
+        ? t.type === "purchase" || category.toLowerCase().includes("purchase")
+        : desc.toLowerCase().includes("bill") || category.toLowerCase().includes("bill");
 
-    const matchesSearch = t.desc.toLowerCase().includes(search.toLowerCase());
+    const matchesSearch =
+      desc.toLowerCase().includes(search.toLowerCase()) ||
+      (t.reference || "").toLowerCase().includes(search.toLowerCase());
 
     return matchesFilter && matchesSearch;
   });
@@ -43,7 +78,7 @@ export function TransactionsScreen() {
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
         <TextInput
           style={styles.searchInput}
-          placeholder="Search transaction description..."
+          placeholder="Search transaction description or reference..."
           placeholderTextColor="#9CA3AF"
           value={search}
           onChangeText={setSearch}
@@ -64,53 +99,68 @@ export function TransactionsScreen() {
           ))}
         </ScrollView>
 
-        <View style={{ gap: 8 }}>
-          {filteredTx.map((t) => (
-            <TouchableOpacity
-              key={t.id}
-              activeOpacity={0.8}
-              onPress={() => setSelectedTx(t)}
-              style={styles.transactionRow}
-            >
-              <View
-                style={[
-                  styles.txIconCircle,
-                  { backgroundColor: t.type === "credit" ? "#ECFDF5" : "#F9FAFB" },
-                ]}
-              >
-                {t.type === "credit" ? (
-                  <ArrowDownLeft size={18} color="#059669" />
-                ) : (
-                  <ArrowUpRight size={18} color="#6B7280" />
-                )}
-              </View>
+        {filteredTx.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>No transactions found.</Text>
+          </View>
+        ) : (
+          <View style={{ gap: 8 }}>
+            {filteredTx.map((t) => {
+              const isCredit = isCreditTransaction(t);
+              const desc = t.description || t.transactionType || "Transaction";
+              const dateFormatted = formatTxDate(t.createdAt);
+              const amountVal = Number(t.amount) || 0;
 
-              <View style={{ flex: 1 }}>
-                <Text style={styles.txDesc}>{t.desc}</Text>
-                <Text style={styles.txDate}>{t.date}</Text>
-              </View>
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedTxId(t.id)}
+                  style={styles.transactionRow}
+                >
+                  <View
+                    style={[
+                      styles.txIconCircle,
+                      { backgroundColor: isCredit ? "#ECFDF5" : "#F9FAFB" },
+                    ]}
+                  >
+                    {isCredit ? (
+                      <ArrowDownLeft size={18} color="#059669" />
+                    ) : (
+                      <ArrowUpRight size={18} color="#6B7280" />
+                    )}
+                  </View>
 
-              <Text
-                style={[
-                  styles.txAmount,
-                  { color: t.type === "credit" ? "#059669" : "#0D0F1C" },
-                ]}
-              >
-                {t.type === "credit" ? "+" : "-"}
-                {fmt(t.amount)}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.txDesc} numberOfLines={1}>
+                      {desc}
+                    </Text>
+                    <Text style={styles.txDate}>{dateFormatted}</Text>
+                  </View>
+
+                  <Text
+                    style={[
+                      styles.txAmount,
+                      { color: isCredit ? "#059669" : "#0D0F1C" },
+                    ]}
+                  >
+                    {isCredit ? "+" : "-"}
+                    {fmt(amountVal)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
 
       {/* Transaction Receipt Modal */}
-      <Modal visible={!!selectedTx} transparent animationType="slide">
+      <Modal visible={!!selectedTxId} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={styles.modalTitle}>Transaction Receipt</Text>
-              <TouchableOpacity onPress={() => setSelectedTx(null)}>
+              <TouchableOpacity onPress={() => setSelectedTxId(null)}>
                 <X size={20} color="#6B7280" />
               </TouchableOpacity>
             </View>
@@ -122,27 +172,45 @@ export function TransactionsScreen() {
                     <CheckCircle size={32} color="#059669" />
                   </View>
                   <Text style={{ fontSize: 24, fontWeight: "800", color: "#0D0F1C", marginTop: 8 }}>
-                    {selectedTx.type === "credit" ? "+" : "-"}
-                    {fmt(selectedTx.amount)}
+                    {isCreditTransaction(selectedTx) ? "+" : "-"}
+                    {fmt(Number(selectedTx.amount) || 0)}
                   </Text>
-                  <Text style={{ fontSize: 13, color: "#6B7280" }}>{selectedTx.desc}</Text>
+                  <Text style={{ fontSize: 13, color: "#6B7280", textAlign: "center", marginTop: 4 }}>
+                    {selectedTx.description || selectedTx.transactionType || "Transaction"}
+                  </Text>
                 </View>
 
                 <View style={styles.receiptBox}>
                   <View style={styles.receiptRow}>
                     <Text style={styles.receiptLabel}>Status</Text>
-                    <PaveBadge color="green">Successful</PaveBadge>
+                    <PaveBadge color="green">
+                      {selectedTx.status ? selectedTx.status.toUpperCase() : "SUCCESSFUL"}
+                    </PaveBadge>
                   </View>
                   <View style={styles.receiptRow}>
                     <Text style={styles.receiptLabel}>Date & Time</Text>
-                    <Text style={styles.receiptVal}>{selectedTx.date}, 2024</Text>
+                    <Text style={styles.receiptVal}>
+                      {selectedTx.createdAt ? new Date(selectedTx.createdAt).toLocaleString() : "N/A"}
+                    </Text>
                   </View>
                   <View style={styles.receiptRow}>
                     <Text style={styles.receiptLabel}>Reference</Text>
                     <Text style={[styles.receiptVal, { fontFamily: "monospace" }]}>
-                      PAV-{selectedTx.id}89210
+                      {selectedTx.reference || selectedTx.id}
                     </Text>
                   </View>
+                  {selectedTx.paymentMethod && (
+                    <View style={styles.receiptRow}>
+                      <Text style={styles.receiptLabel}>Payment Method</Text>
+                      <Text style={styles.receiptVal}>{selectedTx.paymentMethod}</Text>
+                    </View>
+                  )}
+                  {selectedTx.transactionType && (
+                    <View style={styles.receiptRow}>
+                      <Text style={styles.receiptLabel}>Transaction Type</Text>
+                      <Text style={styles.receiptVal}>{selectedTx.transactionType}</Text>
+                    </View>
+                  )}
                 </View>
               </View>
             )}
@@ -183,6 +251,19 @@ const styles = StyleSheet.create({
   },
   filterTextActive: {
     color: "#FFFFFF",
+  },
+  emptyCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#F1F3FB",
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#6B7280",
   },
   transactionRow: {
     backgroundColor: "#FFFFFF",

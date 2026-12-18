@@ -1,14 +1,25 @@
 import "../global.css";
 import React from "react";
-import { ThemeProvider, DefaultTheme } from "@react-navigation/native";
+// import { ThemeProvider, DefaultTheme } from "@react-navigation/native";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import Toast from "react-native-toast-message";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 export default function RootLayout() {
   return (
-    <SafeAreaProvider>
-      <ThemeProvider value={DefaultTheme}>
+    <QueryClientProvider client={queryClient}>
+      <SafeAreaProvider>
         <Stack screenOptions={{ headerShown: false, animation: "slide_from_right" }}>
           <Stack.Screen name="index" />
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
@@ -31,7 +42,8 @@ export default function RootLayout() {
           <Stack.Screen name="settings" />
         </Stack>
         <StatusBar style="auto" />
-      </ThemeProvider>
-    </SafeAreaProvider>
+        <Toast />
+      </SafeAreaProvider>
+    </QueryClientProvider>
   );
 }

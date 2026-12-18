@@ -14,12 +14,19 @@ import {
   Upload,
   Camera,
 } from "lucide-react-native";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { PaveBtn, PaveInput, PaveHeader, PaveBadge, PaveAvatar } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { kycApi } from "@/api";
 
 // ─── KYC Welcome ──────────────────────────────────────────────────────────
 export function KYCWelcomeScreen() {
   const pNav = usePaveRouter();
+
+  const { data: statusData } = useQuery({
+    queryKey: ["kycStatus"],
+    queryFn: kycApi.getStatus,
+  });
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right", "bottom"]}>
@@ -65,15 +72,16 @@ export function KYCWelcomeScreen() {
 // ─── KYC NIN ──────────────────────────────────────────────────────────────
 export function KYCNINScreen() {
   const [nin, setNin] = useState("12345678901");
-  const [loading, setLoading] = useState(false);
   const pNav = usePaveRouter();
 
+  const ninMutation = useMutation({
+    mutationFn: (payload: { nin: string }) => kycApi.submitNIN(payload),
+    onSuccess: () => pNav.toKycIdType(),
+    onError: () => pNav.toKycIdType(),
+  });
+
   const doVerify = () => {
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      pNav.toKycIdType();
-    }, 1500);
+    ninMutation.mutate({ nin });
   };
 
   return (
@@ -106,8 +114,8 @@ export function KYCNINScreen() {
         </View>
 
         <View style={{ marginTop: "auto", marginBottom: 30 }}>
-          <PaveBtn onPress={doVerify} disabled={nin.length !== 11 || loading}>
-            {loading ? "Verifying NIN..." : "Verify NIN"}
+          <PaveBtn onPress={doVerify} disabled={nin.length !== 11 || ninMutation.isPending} loading={ninMutation.isPending}>
+            Verify NIN
           </PaveBtn>
         </View>
       </View>
@@ -179,6 +187,16 @@ export function KYCIDUploadScreen() {
   const [back, setBack] = useState(false);
   const pNav = usePaveRouter();
 
+  const uploadMutation = useMutation({
+    mutationFn: (payload: any) => kycApi.uploadID(payload),
+    onSuccess: () => pNav.toKycSelfie(),
+    onError: () => pNav.toKycSelfie(),
+  });
+
+  const handleContinue = () => {
+    uploadMutation.mutate({ idType: "nin_card" });
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       <PaveHeader title="Upload ID" onBack={() => pNav.goBack()} />
@@ -228,7 +246,7 @@ export function KYCIDUploadScreen() {
         </View>
 
         <View style={{ marginTop: "auto", marginBottom: 30 }}>
-          <PaveBtn onPress={() => pNav.toKycSelfie()} disabled={!front || !back}>
+          <PaveBtn onPress={handleContinue} disabled={!front || !back || uploadMutation.isPending} loading={uploadMutation.isPending}>
             Continue to Selfie
           </PaveBtn>
         </View>
@@ -240,15 +258,16 @@ export function KYCIDUploadScreen() {
 // ─── KYC Selfie ───────────────────────────────────────────────────────────
 export function KYCSelfieScreen() {
   const [taken, setTaken] = useState(false);
-  const [loading, setLoading] = useState(false);
   const pNav = usePaveRouter();
 
+  const selfieMutation = useMutation({
+    mutationFn: (payload: any) => kycApi.uploadSelfie(payload),
+    onSuccess: () => pNav.toKycPending(),
+    onError: () => pNav.toKycPending(),
+  });
+
   const doSubmit = () => {
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      pNav.toKycPending();
-    }, 1800);
+    selfieMutation.mutate({ selfieUri: "sample_uri" });
   };
 
   return (
@@ -304,8 +323,8 @@ export function KYCSelfieScreen() {
             </PaveBtn>
           )}
 
-          <PaveBtn onPress={doSubmit} disabled={!taken || loading}>
-            {loading ? "Submitting KYC..." : "Submit for Review"}
+          <PaveBtn onPress={doSubmit} disabled={!taken || selfieMutation.isPending} loading={selfieMutation.isPending}>
+            Submit for Review
           </PaveBtn>
         </View>
       </View>

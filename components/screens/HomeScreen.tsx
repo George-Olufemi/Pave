@@ -1,11 +1,11 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Alert,
+  RefreshControl,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -19,13 +19,79 @@ import {
   Phone,
   Plus,
 } from "lucide-react-native";
-import { MOCK_SAVINGS, MOCK_TRANSACTIONS, SPEND_DATA, fmt, pct } from "@/constants/pave-data";
+import { useQuery } from "@tanstack/react-query";
+import Toast from "react-native-toast-message";
+import {
+  SPEND_DATA,
+  fmt,
+  pct,
+  ApiSavingsGoal,
+  ApiTransaction,
+  getDaysLeft,
+  isCreditTransaction,
+  formatTxDate,
+} from "@/constants/pave-data";
 import { PaveAvatar, PaveBadge, PaveAreaChart } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { walletApi, authApi, savingsApi, transactionsApi } from "@/api";
 
 export function HomeScreen() {
   const [balVisible, setBalVisible] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const pNav = usePaveRouter();
+
+  const { data: profileRes, refetch: refetchProfile } = useQuery({
+    queryKey: ["userProfile"],
+    queryFn: authApi.getProfile,
+  });
+
+  const { data: balanceRes, refetch: refetchBalance } = useQuery({
+    queryKey: ["walletBalance"],
+    queryFn: walletApi.getWalletBalance,
+  });
+
+  const { data: accountDetailsRes, refetch: refetchAccount } = useQuery({
+    queryKey: ["userAccountDetails"],
+    queryFn: walletApi.getUserAccountDetails,
+  });
+
+  const { data: savingsRes, refetch: refetchSavings } = useQuery({
+    queryKey: ["savings"],
+    queryFn: savingsApi.getAllSavings,
+  });
+
+  const { data: transactionsRes, refetch: refetchTransactions } = useQuery({
+    queryKey: ["transactions"],
+    queryFn: transactionsApi.getAllTransactions,
+  });
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([
+      refetchProfile(),
+      refetchBalance(),
+      refetchAccount(),
+      refetchSavings(),
+      refetchTransactions(),
+    ]);
+    setRefreshing(false);
+  }, [refetchProfile, refetchBalance, refetchAccount, refetchSavings, refetchTransactions]);
+
+  const user = profileRes?.user;
+  const firstName = user?.firstName || "User";
+  const fullName = `${user?.firstName || "Emeka"} ${user?.lastName || "Adeyemi"}`;
+  
+  const rawBalance = balanceRes?.balance ?? balanceRes?.data?.balance ?? user?.wallet ?? "0";
+  const balanceDisplay = fmt(Number(rawBalance) || 0);
+
+  const bankAccount = accountDetailsRes?.user || accountDetailsRes?.data || {
+    accountName: user?.accountName || "Invalid User",
+    accountNumber: user?.accountNumber || "9817313891",
+    bankName: user?.bankName || "Virtual Account",
+  };
+
+  const savingsList: ApiSavingsGoal[] = savingsRes?.data?.savings || savingsRes?.savings || [];
+  const transactionsList: ApiTransaction[] = transactionsRes?.transactions || transactionsRes?.data?.transactions || transactionsRes?.data || [];
 
   const quickActions = [
     { icon: <ArrowUpRight size={20} color="#3730A3" />, label: "Transfer", bg: "#EEF2FF", action: () => pNav.toTransfer() },
@@ -34,17 +100,32 @@ export function HomeScreen() {
     { icon: <Plus size={20} color="#7C3AED" />, label: "Fund", bg: "#F5F3FF", action: () => pNav.toFundWallet() },
   ];
 
+  const getGoalColor = (index: number) => {
+    const colors = ["#3730A3", "#059669", "#D97706", "#7C3AED"];
+    return colors[index % colors.length];
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#FFFFFF"
+            colors={["#3730A3"]}
+          />
+        }
+      >
         {/* Header Banner */}
         <View style={styles.headerGradient}>
           <View style={styles.headerTopRow}>
             <View style={styles.userInfoRow}>
-              <PaveAvatar name="Emeka Adeyemi" size={42} color="#6366F1" />
+              <PaveAvatar name={fullName} size={42} color="#6366F1" />
               <View>
                 <Text style={styles.greetingText}>Good morning,</Text>
-                <Text style={styles.userNameText}>Emeka 👋</Text>
+                <Text style={styles.userNameText}>{firstName} 👋</Text>
               </View>
             </View>
             <TouchableOpacity
@@ -70,16 +151,22 @@ export function HomeScreen() {
             </View>
 
             <Text style={styles.balanceValue}>
-              {balVisible ? "₦247,500" : "₦ ••••••"}
+              {balVisible ? balanceDisplay : "₦ ••••••"}
             </Text>
 
             <View style={styles.accountRow}>
               <View>
-                <Text style={styles.accountLabel}>Virtual Account</Text>
-                <Text style={styles.accountNum}>9031 204 8871</Text>
+                <Text style={styles.accountLabel}>{bankAccount.bankName || "Virtual Account"}</Text>
+                <Text style={styles.accountNum}>{bankAccount.accountNumber || "9817313891"}</Text>
               </View>
               <TouchableOpacity
-                onPress={() => Alert.alert("Copied!", "Account number copied to clipboard")}
+                onPress={() =>
+                  Toast.show({
+                    type: "success",
+                    text1: "Copied!",
+                    text2: `Account Number ${bankAccount.accountNumber || ""} copied to clipboard`,
+                  })
+                }
               >
                 <Copy size={18} color="rgba(255,255,255,0.7)" />
               </TouchableOpacity>
@@ -89,25 +176,6 @@ export function HomeScreen() {
 
         {/* Main Content */}
         <View style={styles.contentPadding}>
-          {/* Quick Actions */}
-          <View style={styles.quickActionsCard}>
-            <View style={styles.quickActionsGrid}>
-              {quickActions.map((a) => (
-                <TouchableOpacity
-                  key={a.label}
-                  activeOpacity={0.8}
-                  onPress={a.action}
-                  style={styles.actionItem}
-                >
-                  <View style={[styles.actionIconCircle, { backgroundColor: a.bg }]}>
-                    {a.icon}
-                  </View>
-                  <Text style={styles.actionLabel}>{a.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-
           {/* My Savings Summary */}
           <View style={styles.sectionMargin}>
             <View style={styles.sectionHeader}>
@@ -117,60 +185,68 @@ export function HomeScreen() {
               </TouchableOpacity>
             </View>
 
-            <View style={{ gap: 12 }}>
-              {MOCK_SAVINGS.slice(0, 2).map((s) => (
-                <TouchableOpacity
-                  key={s.id}
-                  activeOpacity={0.8}
-                  onPress={() => pNav.toSavingsDetail()}
-                  style={styles.savingsCard}
-                >
-                  <View style={styles.savingsRowTop}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                      <Text style={{ fontSize: 22 }}>{s.icon}</Text>
-                      <View>
-                        <Text style={styles.savingsGoalName}>{s.name}</Text>
-                        <Text style={styles.savingsFreq}>{s.freq}</Text>
-                      </View>
-                    </View>
-
-                    <View style={{ alignItems: "flex-end" }}>
-                      <Text style={styles.savingsCurrent}>{fmt(s.current)}</Text>
-                      <Text style={styles.savingsGoalTotal}>of {fmt(s.goal)}</Text>
-                    </View>
-                  </View>
-
-                  {/* Progress Bar */}
-                  <View style={styles.progressTrack}>
-                    <View
-                      style={[
-                        styles.progressBar,
-                        {
-                          width: `${pct(s.current, s.goal)}%`,
-                          backgroundColor: s.color,
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <View style={styles.savingsRowBottom}>
-                    <Text style={styles.progressPctText}>{pct(s.current, s.goal)}% reached</Text>
-                    <Text style={styles.daysLeftText}>{s.daysLeft} days left</Text>
-                  </View>
+            {savingsList.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyText}>No active savings goals found.</Text>
+                <TouchableOpacity onPress={() => pNav.toCreateSavings()} style={styles.createLink}>
+                  <Text style={styles.createLinkText}>+ Create a Goal</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-          </View>
+              </View>
+            ) : (
+              <View style={{ gap: 12 }}>
+                {savingsList.slice(0, 2).map((s, idx) => {
+                  const currentNum = Number(s.totalSaved) || 0;
+                  const targetNum = Number(s.targetAmount) || 0;
+                  const progress = pct(currentNum, targetNum);
+                  const daysLeft = getDaysLeft(s.endDate);
+                  const cardColor = getGoalColor(idx);
 
-          {/* Weekly Spending Chart */}
-          <View style={[styles.sectionMargin, styles.chartCard]}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Weekly Spending</Text>
-              <PaveBadge color="indigo">June 2024</PaveBadge>
-            </View>
-            <View style={{ marginTop: 10 }}>
-              <PaveAreaChart data={SPEND_DATA} />
-            </View>
+                  return (
+                    <TouchableOpacity
+                      key={s.id}
+                      activeOpacity={0.8}
+                      onPress={() => pNav.toSavingsDetail(s.id)}
+                      style={styles.savingsCard}
+                    >
+                      <View style={styles.savingsRowTop}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                          <Text style={{ fontSize: 22 }}>🎯</Text>
+                          <View>
+                            <Text style={styles.savingsGoalName}>{s.name}</Text>
+                            <Text style={styles.savingsFreq}>
+                              {s.frequency ? s.frequency.charAt(0).toUpperCase() + s.frequency.slice(1) : "Savings"}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={{ alignItems: "flex-end" }}>
+                          <Text style={styles.savingsCurrent}>{fmt(currentNum)}</Text>
+                          <Text style={styles.savingsGoalTotal}>of {fmt(targetNum)}</Text>
+                        </View>
+                      </View>
+
+                      {/* Progress Bar */}
+                      <View style={styles.progressTrack}>
+                        <View
+                          style={[
+                            styles.progressBar,
+                            {
+                              width: `${progress}%`,
+                              backgroundColor: cardColor,
+                            },
+                          ]}
+                        />
+                      </View>
+
+                      <View style={styles.savingsRowBottom}>
+                        <Text style={styles.progressPctText}>{progress}% reached</Text>
+                        <Text style={styles.daysLeftText}>{daysLeft} days left</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
           </View>
 
           {/* Recent Activity */}
@@ -182,39 +258,54 @@ export function HomeScreen() {
               </TouchableOpacity>
             </View>
 
-            <View style={{ gap: 8 }}>
-              {MOCK_TRANSACTIONS.slice(0, 4).map((t) => (
-                <View key={t.id} style={styles.transactionRow}>
-                  <View
-                    style={[
-                      styles.txIconCircle,
-                      { backgroundColor: t.type === "credit" ? "#ECFDF5" : "#F9FAFB" },
-                    ]}
-                  >
-                    {t.type === "credit" ? (
-                      <ArrowDownLeft size={18} color="#059669" />
-                    ) : (
-                      <ArrowUpRight size={18} color="#6B7280" />
-                    )}
-                  </View>
+            {transactionsList.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyText}>No recent transactions found.</Text>
+              </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {transactionsList.slice(0, 4).map((t) => {
+                  const isCredit = isCreditTransaction(t);
+                  const description = t.description || t.transactionType || "Transaction";
+                  const dateFormatted = formatTxDate(t.createdAt);
+                  const amountVal = Number(t.amount) || 0;
 
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.txDesc}>{t.desc}</Text>
-                    <Text style={styles.txDate}>{t.date}</Text>
-                  </View>
+                  return (
+                    <View key={t.id} style={styles.transactionRow}>
+                      <View
+                        style={[
+                          styles.txIconCircle,
+                          { backgroundColor: isCredit ? "#ECFDF5" : "#F9FAFB" },
+                        ]}
+                      >
+                        {isCredit ? (
+                          <ArrowDownLeft size={18} color="#059669" />
+                        ) : (
+                          <ArrowUpRight size={18} color="#6B7280" />
+                        )}
+                      </View>
 
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      { color: t.type === "credit" ? "#059669" : "#0D0F1C" },
-                    ]}
-                  >
-                    {t.type === "credit" ? "+" : "-"}
-                    {fmt(t.amount)}
-                  </Text>
-                </View>
-              ))}
-            </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.txDesc} numberOfLines={1}>
+                          {description}
+                        </Text>
+                        <Text style={styles.txDate}>{dateFormatted}</Text>
+                      </View>
+
+                      <Text
+                        style={[
+                          styles.txAmount,
+                          { color: isCredit ? "#059669" : "#0D0F1C" },
+                        ]}
+                      >
+                        {isCredit ? "+" : "-"}
+                        {fmt(amountVal)}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
           </View>
         </View>
       </ScrollView>
@@ -312,37 +403,12 @@ const styles = StyleSheet.create({
     color: "rgba(255, 255, 255, 0.9)",
   },
   contentPadding: {
+    flex: 1,
     paddingHorizontal: 20,
     marginTop: -16,
     backgroundColor: "#F9FAFB",
     paddingTop: 16,
-  },
-  quickActionsCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#F1F3FB",
-  },
-  quickActionsGrid: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-  },
-  actionItem: {
-    alignItems: "center",
-    gap: 6,
-  },
-  actionIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  actionLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#374151",
+    paddingBottom: 40,
   },
   sectionMargin: {
     marginTop: 24,
@@ -359,6 +425,27 @@ const styles = StyleSheet.create({
     color: "#0D0F1C",
   },
   seeAllText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#3730A3",
+  },
+  emptyCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#F1F3FB",
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#6B7280",
+  },
+  createLink: {
+    marginTop: 8,
+  },
+  createLinkText: {
     fontSize: 13,
     fontWeight: "600",
     color: "#3730A3",
@@ -416,13 +503,6 @@ const styles = StyleSheet.create({
   daysLeftText: {
     fontSize: 11,
     color: "#9CA3AF",
-  },
-  chartCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#F1F3FB",
   },
   transactionRow: {
     backgroundColor: "#FFFFFF",

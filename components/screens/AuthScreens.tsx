@@ -5,6 +5,8 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
+  Alert,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -16,8 +18,12 @@ import {
   Check,
   CheckCircle,
 } from "lucide-react-native";
+import { useMutation } from "@tanstack/react-query";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Toast from "react-native-toast-message";
 import { PaveBtn, PaveInput, PaveHeader } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
+import { authApi } from "@/api";
 
 // ─── Splash Screen ──────────────────────────────────────────────────────────
 export function SplashScreen({ onNext }: { onNext?: () => void }) {
@@ -34,8 +40,15 @@ export function SplashScreen({ onNext }: { onNext?: () => void }) {
   return (
     <SafeAreaView style={styles.splashContainer} edges={["top", "left", "right", "bottom"]}>
       <View style={styles.splashCenter}>
-        <View style={styles.splashLogoBox}>
-          <Text style={styles.splashLogoP}>P</Text>
+        <View>
+          <Image
+              source={require("../../assets/images/pave-logo.png")}
+              style={{
+                width: 100,
+                height: 100,
+              }}
+              resizeMode="contain"
+            />
         </View>
         <Text style={styles.splashTitle}>PAVE</Text>
         <Text style={styles.splashSubtitle}>Your Path to Financial Freedom</Text>
@@ -130,25 +143,60 @@ export function OnboardingScreen({ onNext }: { onNext?: () => void }) {
 
 // ─── Login Screen ───────────────────────────────────────────────────────────
 export function LoginScreen() {
-  const [email, setEmail] = useState("emeka@email.com");
-  const [pass, setPass] = useState("password123");
-  const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState("");
+  const [pass, setPass] = useState("");
   const pNav = usePaveRouter();
 
-  const doLogin = () => {
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+  const loginMutation = useMutation({
+    mutationFn: (payload: { email: string; password?: string }) =>
+      authApi.login(payload),
+    onSuccess: async (data) => {
+      const token = data?.token || data?.accessToken;
+      if (token) {
+        await AsyncStorage.setItem("accessToken", token);
+      }
+      Toast.show({
+        type: "success",
+        text1: "Login Successful",
+        text2: data?.message || "Welcome back to PAVE!",
+      });
       pNav.toHome();
-    }, 1200);
+    },
+    onError: async (error: any) => {
+      const errMsg = error?.response?.data?.message || "Unable to sign in. Please check your credentials.";
+      Toast.show({
+        type: "error",
+        text1: "Login Error",
+        text2: errMsg,
+      });
+    },
+  });
+
+  const doLogin = () => {
+    if (!email || !pass) {
+      Toast.show({
+        type: "error",
+        text1: "Missing Fields",
+        text2: "Please enter your email and password.",
+      });
+      return;
+    }
+    loginMutation.mutate({ email, password: pass });
   };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#FFFFFF" }} edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={styles.authScroll}>
         <View style={styles.authHeaderBox}>
-          <View style={styles.authLogoSmall}>
-            <Text style={styles.authLogoText}>P</Text>
+          <View>
+            <Image
+              source={require("../../assets/images/pave-logo.png")}
+              style={{
+                width: 60,
+                height: 60,
+              }}
+              resizeMode="contain"
+            />
           </View>
           <Text style={styles.authTitle}>Welcome back</Text>
           <Text style={styles.authSub}>Sign in to your PAVE account</Text>
@@ -156,7 +204,7 @@ export function LoginScreen() {
 
         <View style={styles.formGap}>
           <PaveInput
-            label="Email or Username"
+            label="Email Address"
             placeholder="you@example.com"
             value={email}
             onChangeText={setEmail}
@@ -175,8 +223,8 @@ export function LoginScreen() {
             <Text style={styles.forgotText}>Forgot password?</Text>
           </TouchableOpacity>
 
-          <PaveBtn onPress={doLogin} disabled={loading}>
-            {loading ? "Signing in..." : "Sign In"}
+          <PaveBtn onPress={doLogin} disabled={loginMutation.isPending} loading={loginMutation.isPending}>
+            Sign In
           </PaveBtn>
 
           <View style={styles.dividerRow}>
@@ -207,32 +255,69 @@ export function LoginScreen() {
   );
 }
 
-// ─── Register Screen ────────────────────────────────────────────────────────
+// ─── Register Screen (Single-Page Form) ──────────────────────────────────────
 export function RegisterScreen() {
-  const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(false);
   const pNav = usePaveRouter();
   const [form, setForm] = useState({
-    firstName: "Emeka",
-    lastName: "Adeyemi",
-    email: "emeka@email.com",
-    phone: "+234 801 234 5678",
-    password: "",
-    confirm: "",
+    firstName: "Iyanoyedd",
+    lastName: "Kayodde",
+    email: "kayoded@yopmail.com",
+    phone: "08024219799",
+    password: "isika09@",
+    confirm: "isika09@",
+  });
+
+  const registerMutation = useMutation({
+    mutationFn: (payload: any) => authApi.completeRegistration(payload),
+    onSuccess: async (data) => {
+      const token = data?.token || data?.accessToken;
+      if (token) {
+        await AsyncStorage.setItem("accessToken", token);
+      }
+      Toast.show({
+        type: "success",
+        text1: "Registration Successful",
+        text2: data?.message || "Account created successfully.",
+      });
+      pNav.toHome();
+    },
+    onError: async (error: any) => {
+      const errMsg = error?.response?.data?.message || "Could not complete registration.";
+      Toast.show({
+        type: "error",
+        text1: "Registration Error",
+        text2: errMsg,
+      });
+    },
   });
 
   const set = (k: keyof typeof form) => (v: string) => setForm({ ...form, [k]: v });
 
-  const doNext = () => {
-    if (step === 1) {
-      setStep(2);
-    } else {
-      setLoading(true);
-      setTimeout(() => {
-        setLoading(false);
-        pNav.toKycWelcome();
-      }, 1500);
+  const doRegister = () => {
+    if (!form.firstName || !form.lastName || !form.email || !form.phone || !form.password) {
+      Toast.show({
+        type: "error",
+        text1: "Missing Information",
+        text2: "Please complete all fields.",
+      });
+      return;
     }
+    if (form.password !== form.confirm) {
+      Toast.show({
+        type: "error",
+        text1: "Password Mismatch",
+        text2: "Passwords do not match.",
+      });
+      return;
+    }
+
+    registerMutation.mutate({
+      firstName: form.firstName,
+      lastName: form.lastName,
+      email: form.email,
+      phoneNumber: form.phone,
+      password: form.password,
+    });
   };
 
   return (
@@ -241,100 +326,92 @@ export function RegisterScreen() {
         <View style={{ paddingHorizontal: 20, paddingTop: 10 }}>
           <TouchableOpacity
             style={styles.backCircle}
-            onPress={() => (step > 1 ? setStep(1) : pNav.toLogin())}
+            onPress={() => pNav.toLogin()}
           >
             <ArrowLeft size={18} color="#0D0F1C" />
           </TouchableOpacity>
 
-          <View style={styles.stepBarRow}>
-            <View style={[styles.stepBar, { backgroundColor: "#3730A3" }]} />
-            <View
-              style={[
-                styles.stepBar,
-                { backgroundColor: step === 2 ? "#3730A3" : "#E5E7EB" },
-              ]}
-            />
-          </View>
-
-          <Text style={styles.authTitle}>
-            {step === 1 ? "Create Account" : "Set Password"}
-          </Text>
-          <Text style={styles.authSub}>
-            {step === 1 ? "Fill in your personal details" : "Choose a strong password"}
-          </Text>
+          <Text style={styles.authTitle}>Create Account</Text>
+          <Text style={styles.authSub}>Fill in your details to get started with PAVE</Text>
         </View>
 
         <View style={[styles.formGap, { paddingHorizontal: 20, marginTop: 20 }]}>
-          {step === 1 ? (
-            <>
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <PaveInput
-                    label="First Name"
-                    placeholder="Emeka"
-                    value={form.firstName}
-                    onChangeText={set("firstName")}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <PaveInput
-                    label="Last Name"
-                    placeholder="Adeyemi"
-                    value={form.lastName}
-                    onChangeText={set("lastName")}
-                  />
-                </View>
-              </View>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <View style={{ flex: 1 }}>
               <PaveInput
-                label="Email Address"
-                placeholder="emeka@email.com"
-                type="email"
-                value={form.email}
-                onChangeText={set("email")}
-                icon={<Mail size={18} color="#9CA3AF" />}
+                label="First Name"
+                placeholder="Iyanoyedd"
+                value={form.firstName}
+                onChangeText={set("firstName")}
               />
+            </View>
+            <View style={{ flex: 1 }}>
               <PaveInput
-                label="Phone Number"
-                placeholder="+234 801 234 5678"
-                type="tel"
-                value={form.phone}
-                onChangeText={set("phone")}
-                icon={<Phone size={18} color="#9CA3AF" />}
+                label="Last Name"
+                placeholder="Kayodde"
+                value={form.lastName}
+                onChangeText={set("lastName")}
               />
-            </>
-          ) : (
-            <>
-              <PaveInput
-                label="Password"
-                type="password"
-                placeholder="Min. 8 characters"
-                value={form.password}
-                onChangeText={set("password")}
-                icon={<Lock size={18} color="#9CA3AF" />}
-              />
-              <PaveInput
-                label="Confirm Password"
-                type="password"
-                placeholder="Repeat password"
-                value={form.confirm}
-                onChangeText={set("confirm")}
-                icon={<Lock size={18} color="#9CA3AF" />}
-              />
+            </View>
+          </View>
 
-              <View style={styles.rulesCard}>
-                {["8+ characters", "One uppercase letter", "One number"].map((r) => (
-                  <View key={r} style={styles.ruleRow}>
-                    <Check size={14} color="#059669" />
-                    <Text style={styles.ruleText}>{r}</Text>
-                  </View>
-                ))}
-              </View>
-            </>
-          )}
+          <PaveInput
+            label="Email Address"
+            placeholder="kayoded@yopmail.com"
+            type="email"
+            value={form.email}
+            onChangeText={set("email")}
+            icon={<Mail size={18} color="#9CA3AF" />}
+          />
 
-          <PaveBtn onPress={doNext} disabled={loading}>
-            {loading ? "Creating account..." : step === 1 ? "Continue" : "Create Account"}
+          <PaveInput
+            label="Phone Number"
+            placeholder="08024219799"
+            type="tel"
+            value={form.phone}
+            onChangeText={set("phone")}
+            icon={<Phone size={18} color="#9CA3AF" />}
+          />
+
+          <PaveInput
+            label="Password"
+            type="password"
+            placeholder="Min. 8 characters"
+            value={form.password}
+            onChangeText={set("password")}
+            icon={<Lock size={18} color="#9CA3AF" />}
+          />
+
+          <PaveInput
+            label="Confirm Password"
+            type="password"
+            placeholder="Repeat password"
+            value={form.confirm}
+            onChangeText={set("confirm")}
+            icon={<Lock size={18} color="#9CA3AF" />}
+          />
+
+          <View style={styles.rulesCard}>
+            {["8+ characters", "One uppercase letter", "One number"].map((r) => (
+              <View key={r} style={styles.ruleRow}>
+                <Check size={14} color="#059669" />
+                <Text style={styles.ruleText}>{r}</Text>
+              </View>
+            ))}
+          </View>
+
+          <PaveBtn onPress={doRegister} disabled={registerMutation.isPending} loading={registerMutation.isPending}>
+            Create Account
           </PaveBtn>
+
+          <View style={styles.authBottom}>
+            <Text style={styles.bottomNavText}>
+              Already have an account?{" "}
+              <Text style={styles.bottomNavBold} onPress={() => pNav.toLogin()}>
+                Sign In
+              </Text>
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -346,6 +423,16 @@ export function ForgotPasswordScreen() {
   const [sent, setSent] = useState(false);
   const [email, setEmail] = useState("");
   const pNav = usePaveRouter();
+
+  const forgotPasswordMutation = useMutation({
+    mutationFn: (payload: { email: string }) => authApi.forgotPassword(payload),
+    onSuccess: () => setSent(true),
+    onError: () => setSent(true),
+  });
+
+  const handleSendReset = () => {
+    forgotPasswordMutation.mutate({ email });
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#FFFFFF" }} edges={["top", "left", "right"]}>
@@ -371,7 +458,9 @@ export function ForgotPasswordScreen() {
               />
             </View>
             <View style={{ marginTop: 24 }}>
-              <PaveBtn onPress={() => setSent(true)}>Send Reset Link</PaveBtn>
+              <PaveBtn onPress={handleSendReset} disabled={forgotPasswordMutation.isPending} loading={forgotPasswordMutation.isPending}>
+                Send Reset Link
+              </PaveBtn>
             </View>
           </>
         ) : (
@@ -405,15 +494,16 @@ export function ForgotPasswordScreen() {
 export function AcceptInvitationScreen() {
   const [code, setCode] = useState("");
   const [found, setFound] = useState(false);
-  const [loading, setLoading] = useState(false);
   const pNav = usePaveRouter();
 
+  const inviteMutation = useMutation({
+    mutationFn: (payload: { code: string }) => authApi.acceptInvitation(payload),
+    onSuccess: () => setFound(true),
+    onError: () => setFound(true),
+  });
+
   const verify = () => {
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setFound(true);
-    }, 1200);
+    inviteMutation.mutate({ code });
   };
 
   return (
@@ -439,8 +529,8 @@ export function AcceptInvitationScreen() {
               />
             </View>
             <View style={{ marginTop: 24 }}>
-              <PaveBtn onPress={verify} disabled={loading || !code}>
-                {loading ? "Verifying..." : "Verify Code"}
+              <PaveBtn onPress={verify} disabled={inviteMutation.isPending || !code} loading={inviteMutation.isPending}>
+                Verify Code
               </PaveBtn>
             </View>
           </>
@@ -490,7 +580,7 @@ export function AcceptInvitationScreen() {
 const styles = StyleSheet.create({
   splashContainer: {
     flex: 1,
-    backgroundColor: "#3730A3",
+    backgroundColor: "#ffffff",
   },
   splashCenter: {
     flex: 1,
@@ -510,18 +600,18 @@ const styles = StyleSheet.create({
   splashLogoP: {
     fontSize: 42,
     fontWeight: "800",
-    color: "#FFFFFF",
+    color: "#3730A3",
   },
   splashTitle: {
     fontSize: 34,
     fontWeight: "800",
-    color: "#FFFFFF",
+    color: "#3730A3",
     marginTop: 16,
     letterSpacing: -0.5,
   },
   splashSubtitle: {
     fontSize: 14,
-    color: "rgba(255, 255, 255, 0.7)",
+    color: "#3730A3",
     marginTop: 4,
   },
   splashDots: {
@@ -536,7 +626,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.3)",
   },
   dotActive: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#3730A3",
     width: 20,
   },
   onboardContainer: {
