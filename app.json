@@ -51,10 +51,15 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {},
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
       "eas": {
-        "projectId": "c9957b38-5833-4776-b2a4-7a8a6aad22d1"
+        "projectId": "91b3bbf1-e412-4fe1-aafe-9300da88151c"
       }
-    }
+    },
+    "owner": "ben_codes"
   }
 }
