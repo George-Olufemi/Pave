@@ -89,7 +89,7 @@ export function WalletScreen() {
 
           <Text style={styles.availText}>Available Balance</Text>
           <Text style={styles.walletVal}>
-            {balanceLoading ? "Loading?" : balanceError || currentBalance == null ? "Balance unavailable" : fmt(currentBalance)}
+            {balanceLoading ? "Loading..." : balanceError || currentBalance == null ? "Balance unavailable" : fmt(currentBalance)}
           </Text>
 
           <TouchableOpacity
@@ -297,7 +297,7 @@ export function FundWalletScreen() {
               <View style={styles.bankDetailRow}>
                 <Text style={styles.detailLabel}>Bank Name</Text>
                 <Text style={styles.detailVal}>
-                  {bankName || (accountLoading ? "Loading account details?" : accountError ? "Account details unavailable" : "Not provided")}
+                  {bankName || (accountLoading ? "Loading account details..." : accountError ? "Account details unavailable" : "Not provided")}
                 </Text>
               </View>
               <View style={styles.bankDetailRow}>

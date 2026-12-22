@@ -21,7 +21,8 @@ function RouteGuard() {
   }, []);
 
   useEffect(() => {
-    const isPublic = pathname === "/" || pathname.startsWith("/(auth)") || pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/forgot-password") || pathname.startsWith("/accept-invitation") || pathname.startsWith("/reset-password");
+    const publicRoutes = ["/", "/onboarding", "/login", "/register", "/forgot-password", "/reset-password"];
+    const isPublic = publicRoutes.includes(pathname);
     if (ready && token === null && !isPublic) router.replace("/(auth)/login");
   }, [pathname, ready, router, token]);
 

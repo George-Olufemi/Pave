@@ -21,10 +21,7 @@ export function usePaveRouter() {
     toAcceptInvitation: () => router.push("/(auth)/accept-invitation" as any),
 
     toKycWelcome: () => router.push("/kyc/welcome" as any),
-    toKycNin: () => router.push("/kyc/nin" as any),
-    toKycIdType: () => router.push("/kyc/id-type" as any),
-    toKycIdUpload: () => router.push("/kyc/id-upload" as any),
-    toKycSelfie: () => router.push("/kyc/selfie" as any),
+    toKycNin: () => router.push("/kyc/nin" as any),    toKycSelfie: () => router.push("/kyc/selfie" as any),
     toKycPending: () => router.push("/kyc/pending" as any),
     toKycApproved: () => router.push("/kyc/approved" as any),
 

@@ -471,6 +471,7 @@ export function ForgotPasswordScreen() {
             </Text>
             <View style={{ width: "100%", gap: 12, marginTop: 32 }}>
               <PaveBtn onPress={() => pNav.toLogin()}>Back to Login</PaveBtn>
+              <PaveBtn variant="outline" onPress={() => pNav.toResetPassword()}>Enter Reset Code</PaveBtn>
               <PaveBtn variant="ghost" onPress={() => setSent(false)}>
                 Resend Code
               </PaveBtn>

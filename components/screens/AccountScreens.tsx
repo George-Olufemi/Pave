@@ -50,7 +50,7 @@ export function EditProfileScreen() {
   return <SafeAreaView style={{ flex: 1, backgroundColor: "#FFFFFF" }} edges={["top", "left", "right"]}>
     <PaveHeader title="Edit Profile" onBack={() => pNav.goBack()} />
     <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-      {isLoading ? <Text>Loading profile�</Text> : isError || !user ? <Text>Profile details are unavailable. Please retry.</Text> : <>
+      {isLoading ? <Text>Loading profile...</Text> : isError || !user ? <Text>Profile details are unavailable. Please retry.</Text> : <>
         <PaveInput label="Phone number" type="tel" value={phoneNumber} onChangeText={setPhoneNumber} />
         <PaveInput label="Address" value={address} onChangeText={setAddress} />
         <PaveInput label="City" value={city} onChangeText={setCity} />
