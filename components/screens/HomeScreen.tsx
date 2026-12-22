@@ -78,17 +78,13 @@ export function HomeScreen() {
   }, [refetchProfile, refetchBalance, refetchAccount, refetchSavings, refetchTransactions]);
 
   const user = profileRes?.user;
-  const firstName = user?.firstName || "User";
-  const fullName = `${user?.firstName || "Emeka"} ${user?.lastName || "Adeyemi"}`;
+  const firstName = user?.firstName || user?.fullName?.split(" ")[0] || "";
+  const fullName = user?.fullName || [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Profile details unavailable";
   
-  const rawBalance = balanceRes?.balance ?? balanceRes?.data?.balance ?? user?.wallet ?? "0";
-  const balanceDisplay = fmt(Number(rawBalance) || 0);
+  const rawBalance = balanceRes?.balance ?? balanceRes?.data?.balance ?? user?.wallet;
+  const balanceDisplay = rawBalance == null ? "Balance unavailable" : fmt(rawBalance);
 
-  const bankAccount = accountDetailsRes?.user || accountDetailsRes?.data || {
-    accountName: user?.accountName || "Invalid User",
-    accountNumber: user?.accountNumber || "9817313891",
-    bankName: user?.bankName || "Virtual Account",
-  };
+  const bankAccount = accountDetailsRes?.user || accountDetailsRes?.data?.user || accountDetailsRes?.data;
 
   const savingsList: ApiSavingsGoal[] = savingsRes?.data?.savings || savingsRes?.savings || [];
   const transactionsList: ApiTransaction[] = transactionsRes?.transactions || transactionsRes?.data?.transactions || transactionsRes?.data || [];
@@ -156,15 +152,15 @@ export function HomeScreen() {
 
             <View style={styles.accountRow}>
               <View>
-                <Text style={styles.accountLabel}>{bankAccount.bankName || "Virtual Account"}</Text>
-                <Text style={styles.accountNum}>{bankAccount.accountNumber || "9817313891"}</Text>
+                <Text style={styles.accountLabel}>{bankAccount?.bankName || "Account details unavailable"}</Text>
+                <Text style={styles.accountNum}>{bankAccount?.accountNumber || "Not provided"}</Text>
               </View>
               <TouchableOpacity
                 onPress={() =>
                   Toast.show({
                     type: "success",
                     text1: "Copied!",
-                    text2: `Account Number ${bankAccount.accountNumber || ""} copied to clipboard`,
+                    text2: bankAccount?.accountNumber ? `Account Number ${bankAccount.accountNumber} copied to clipboard` : "No account number is available to copy",
                   })
                 }
               >

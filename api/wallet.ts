@@ -32,7 +32,7 @@ export const walletApi = {
   },
 
   getUserAccountDetails: async () => {
-    const response = await axiosInstance.get("/api/v1/user/getUserAccountDetails");
+    const response = await axiosInstance.get("/api/v1/auth/getUserAccountDetails");
     return response.data;
   },
 

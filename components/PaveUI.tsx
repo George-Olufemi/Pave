@@ -84,6 +84,9 @@ interface PaveInputProps {
   label?: string;
   placeholder?: string;
   type?: "text" | "password" | "email" | "tel" | "number";
+  autoComplete?: "off" | "email" | "username" | "current-password" | "new-password";
+  textContentType?: "emailAddress" | "username" | "password" | "newPassword";
+  autoCorrect?: boolean;
   value?: string;
   onChangeText?: (text: string) => void;
   icon?: React.ReactNode;
@@ -95,6 +98,9 @@ export function PaveInput({
   label,
   placeholder,
   type = "text",
+  autoComplete,
+  textContentType,
+  autoCorrect = false,
   value,
   onChangeText,
   icon,
@@ -130,6 +136,9 @@ export function PaveInput({
           value={value}
           onChangeText={onChangeText}
           autoCapitalize="none"
+          autoComplete={autoComplete}
+          textContentType={textContentType}
+          autoCorrect={autoCorrect}
         />
         {isPassword && (
           <TouchableOpacity

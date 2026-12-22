@@ -18,10 +18,10 @@ import {
   Share2,
 } from "lucide-react-native";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PaveAvatar, PaveBadge, PaveBtn } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
 import { userApi, authApi } from "@/api";
+import { clearAuthSession } from "@/api/session";
 import Toast from "react-native-toast-message";
 
 export function ProfileScreen() {
@@ -33,29 +33,18 @@ export function ProfileScreen() {
   });
 
   const user = profileData?.user;
-  const fullName = `${user?.firstName || "Invalid user"} ${user?.lastName || "000"}`;
-  const email = user?.email || "[EMAIL_ADDRESS]";
+  const fullName = user?.fullName || [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Profile details unavailable";
+  const email = user?.email || "";
   const phone = user?.phoneNumber || "";
   const isKycVerified = user?.isKycVerified || user?.kycStatus === "approved";
 
-  const logoutMutation = useMutation({
-    mutationFn: authApi.logout,
-    onSettled: async () => {
-      await AsyncStorage.removeItem("accessToken");
-      Toast.show({
-        type: "success",
-        text1: "Logged Out",
-        text2: "You have been logged out of PAVE.",
-      });
-      pNav.toLogin();
-    },
-  });
-
-  const handleLogout = () => {
-    logoutMutation.mutate();
-  };
+  const logoutMutation = useMutation({ mutationFn: clearAuthSession, onSuccess: () => { Toast.show({ type: "success", text1: "Logged Out", text2: "You have been logged out of PAVE." }); pNav.router.replace("/(auth)/login" as any); } });
+  const handleLogout = () => logoutMutation.mutate();
+  const deleteAccountMutation = useMutation({ mutationFn: (emailAddress: string) => authApi.toggleBlockUser(emailAddress), onSuccess: async () => { await clearAuthSession(); Toast.show({ type: "success", text1: "Account deactivated" }); pNav.router.replace("/(auth)/login" as any); }, onError: (error: any) => Toast.show({ type: "error", text1: "Unable to deactivate account", text2: error?.response?.data?.message || error?.response?.data?.error || "Please try again later." }) });
+  const confirmDeleteAccount = () => { if (!user?.email) return; Alert.alert("Deactivate account?", "This changes your account status. Continue only if you intend to deactivate it.", [{ text: "Cancel", style: "cancel" }, { text: "Deactivate", style: "destructive", onPress: () => deleteAccountMutation.mutate(user.email!) }]); };
 
   const options = [
+    { icon: <Settings size={20} color="#3730A3" />, label: "Edit Profile", sub: "Update contact and address details", action: () => pNav.router.push("/profile-edit" as any) },
     {
       icon: <ShieldCheck size={20} color={isKycVerified ? "#059669" : "#D97706"} />,
       label: "KYC Identity Status",
@@ -63,7 +52,6 @@ export function ProfileScreen() {
       action: () => (isKycVerified ? pNav.toKycApproved() : pNav.toKycWelcome()),
     },
     { icon: <Settings size={20} color="#3730A3" />, label: "App Settings", sub: "Biometrics, Notifications, Privacy", action: () => pNav.toSettings() },
-    // { icon: <Landmark size={20} color="#D97706" />, label: "Linked Bank Accounts", sub: `${user?.bankName || "Wema Bank"} • ${user?.accountNumber || "9817313891"}`, action: () => pNav.toSettings() },
     { icon: <Bell size={20} color="#7C3AED" />, label: "Notifications & Alerts", sub: "Preferences", action: () => pNav.toNotifications() },
     { icon: <Share2 size={20} color="#DB2777" />, label: "Join a group", sub: "Join a savings group with your friends", action: () => pNav.toAcceptInvitation() },
     // { icon: <HelpCircle size={20} color="#0891B2" />, label: "Help & Support", sub: "24/7 Live Chat & FAQs", action: () => pNav.toMessages() },
@@ -121,6 +109,7 @@ export function ProfileScreen() {
             >
               Log Out
             </PaveBtn>
+            <PaveBtn variant="ghost" onPress={confirmDeleteAccount} disabled={!user?.email || deleteAccountMutation.isPending} loading={deleteAccountMutation.isPending}>Deactivate Account</PaveBtn>
           </View>
         </View>
       </ScrollView>

@@ -47,3 +47,5 @@ nativewind-env.d.ts
 
 
 app.json
+# Private API export contains test credentials
+/docs/Pave.postman_collection.json

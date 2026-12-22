@@ -4,6 +4,7 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -18,6 +19,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { PaveBtn, PaveInput, PaveHeader, PaveBadge, PaveAvatar } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
 import { kycApi } from "@/api";
+import * as ImagePicker from "expo-image-picker";
+import Toast from "react-native-toast-message";
 
 // ─── KYC Welcome ──────────────────────────────────────────────────────────
 export function KYCWelcomeScreen() {
@@ -71,59 +74,12 @@ export function KYCWelcomeScreen() {
 
 // ─── KYC NIN ──────────────────────────────────────────────────────────────
 export function KYCNINScreen() {
-  const [nin, setNin] = useState("12345678901");
-  const pNav = usePaveRouter();
-
-  const ninMutation = useMutation({
-    mutationFn: (payload: { nin: string }) => kycApi.submitNIN(payload),
-    onSuccess: () => pNav.toKycIdType(),
-    onError: () => pNav.toKycIdType(),
-  });
-
-  const doVerify = () => {
-    ninMutation.mutate({ nin });
-  };
-
-  return (
-    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <PaveHeader title="NIN Verification" onBack={() => pNav.goBack()} />
-      <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 20, gap: 20 }}>
-        <View style={styles.infoBanner}>
-          <View style={styles.stepNumPill}>
-            <Text style={styles.stepNumText}>1/3</Text>
-          </View>
-          <Text style={styles.infoBannerText}>
-            Enter your 11-digit National Identification Number (NIN)
-          </Text>
-        </View>
-
-        <PaveInput
-          label="NIN Number"
-          placeholder="12345678901"
-          type="number"
-          value={nin}
-          onChangeText={setNin}
-          icon={<Hash size={18} color="#9CA3AF" />}
-        />
-
-        <View style={styles.alertCard}>
-          <AlertCircle size={18} color="#D97706" />
-          <Text style={styles.alertText}>
-            Your NIN is securely encrypted and will only be used for identity verification.
-          </Text>
-        </View>
-
-        <View style={{ marginTop: "auto", marginBottom: 30 }}>
-          <PaveBtn onPress={doVerify} disabled={nin.length !== 11 || ninMutation.isPending} loading={ninMutation.isPending}>
-            Verify NIN
-          </PaveBtn>
-        </View>
-      </View>
-    </SafeAreaView>
-  );
+ const [nin,setNin]=useState("");const [frontUri,setFrontUri]=useState<string|null>(null);const [backUri,setBackUri]=useState<string|null>(null);const pNav=usePaveRouter();
+ const mutation=useMutation({mutationFn:()=>kycApi.submitNIN({nin,ninFrontId:frontUri!,ninBackId:backUri!}),onSuccess:()=>pNav.toKycSelfie(),onError:(error:any)=>Toast.show({type:"error",text1:"NIN verification failed",text2:error?.response?.data?.message||error?.response?.data?.error||"Please check your details and try again."})});
+ const choose=async(side:"front"|"back")=>{const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],allowsEditing:true,quality:0.8});if(!result.canceled&&result.assets[0]?.uri)(side==="front"?setFrontUri:setBackUri)(result.assets[0].uri);};
+ return <SafeAreaView style={styles.container} edges={["top","left","right"]}><PaveHeader title="NIN Verification" onBack={()=>pNav.goBack()}/><View style={{flex:1,padding:20,gap:16}}><Text style={styles.infoBannerText}>Enter your 11-digit NIN and select clear images of both sides of your NIN document.</Text><PaveInput label="NIN Number" type="number" value={nin} onChangeText={setNin} icon={<Hash size={18} color="#9CA3AF"/>}/><PaveBtn variant="outline" onPress={()=>choose("front")}>{frontUri?"Front image selected":"Select NIN front image"}</PaveBtn><PaveBtn variant="outline" onPress={()=>choose("back")}>{backUri?"Back image selected":"Select NIN back image"}</PaveBtn><View style={{marginTop:"auto",marginBottom:30}}><PaveBtn onPress={()=>mutation.mutate()} disabled={nin.length!==11||!frontUri||!backUri||mutation.isPending} loading={mutation.isPending}>Verify NIN</PaveBtn></View></View></SafeAreaView>;
 }
 
-// ─── KYC ID Type ──────────────────────────────────────────────────────────
 export function KYCIDTypeScreen() {
   const [selected, setSelected] = useState("nin_card");
   const pNav = usePaveRouter();
@@ -183,156 +139,15 @@ export function KYCIDTypeScreen() {
 
 // ─── KYC ID Upload ────────────────────────────────────────────────────────
 export function KYCIDUploadScreen() {
-  const [front, setFront] = useState(true);
-  const [back, setBack] = useState(false);
-  const pNav = usePaveRouter();
-
-  const uploadMutation = useMutation({
-    mutationFn: (payload: any) => kycApi.uploadID(payload),
-    onSuccess: () => pNav.toKycSelfie(),
-    onError: () => pNav.toKycSelfie(),
-  });
-
-  const handleContinue = () => {
-    uploadMutation.mutate({ idType: "nin_card" });
-  };
-
-  return (
-    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <PaveHeader title="Upload ID" onBack={() => pNav.goBack()} />
-      <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 20, gap: 16 }}>
-        <View style={styles.infoBanner}>
-          <View style={styles.stepNumPill}>
-            <Text style={styles.stepNumText}>2/3</Text>
-          </View>
-          <Text style={styles.infoBannerText}>
-            Upload clear photos of both sides of your ID
-          </Text>
-        </View>
-
-        {[
-          ["Front Side", front, () => setFront(true)],
-          ["Back Side", back, () => setBack(true)],
-        ].map(([label, done, action]: any) => (
-          <TouchableOpacity
-            key={label}
-            activeOpacity={0.8}
-            onPress={action}
-            style={[
-              styles.uploadBox,
-              done ? styles.uploadBoxDone : styles.uploadBoxPending,
-            ]}
-          >
-            {done ? (
-              <>
-                <CheckCircle size={32} color="#059669" />
-                <Text style={styles.uploadDoneText}>{label} uploaded ✓</Text>
-              </>
-            ) : (
-              <>
-                <Upload size={28} color="#9CA3AF" />
-                <Text style={styles.uploadText}>Upload {label}</Text>
-                <Text style={styles.uploadSub}>JPG, PNG up to 5MB</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        ))}
-
-        <View style={styles.alertCard}>
-          <AlertCircle size={18} color="#D97706" />
-          <Text style={styles.alertText}>
-            Ensure the document is well-lit, not blurry, and all text is clear.
-          </Text>
-        </View>
-
-        <View style={{ marginTop: "auto", marginBottom: 30 }}>
-          <PaveBtn onPress={handleContinue} disabled={!front || !back || uploadMutation.isPending} loading={uploadMutation.isPending}>
-            Continue to Selfie
-          </PaveBtn>
-        </View>
-      </View>
-    </SafeAreaView>
-  );
+ const pNav=usePaveRouter();return <SafeAreaView style={styles.container} edges={["top","left","right"]}><PaveHeader title="ID Documents" onBack={()=>pNav.goBack()}/><View style={{flex:1,padding:20,justifyContent:"center",gap:16}}><Text style={styles.title}>Government ID upload unavailable</Text><Text style={styles.subText}>The documented bill-image endpoint is only for proof of address, not identity documents. NIN images are submitted during NIN verification.</Text><PaveBtn onPress={()=>pNav.toKycSelfie()}>Continue to Selfie</PaveBtn><PaveBtn variant="ghost" onPress={()=>pNav.toKycNin()}>Back to NIN Verification</PaveBtn></View></SafeAreaView>;
 }
 
-// ─── KYC Selfie ───────────────────────────────────────────────────────────
 export function KYCSelfieScreen() {
-  const [taken, setTaken] = useState(false);
-  const pNav = usePaveRouter();
-
-  const selfieMutation = useMutation({
-    mutationFn: (payload: any) => kycApi.uploadSelfie(payload),
-    onSuccess: () => pNav.toKycPending(),
-    onError: () => pNav.toKycPending(),
-  });
-
-  const doSubmit = () => {
-    selfieMutation.mutate({ selfieUri: "sample_uri" });
-  };
-
-  return (
-    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <PaveHeader title="Selfie Verification" onBack={() => pNav.goBack()} />
-      <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 20, alignItems: "center", gap: 20 }}>
-        <View style={[styles.infoBanner, { width: "100%" }]}>
-          <View style={styles.stepNumPill}>
-            <Text style={styles.stepNumText}>3/3</Text>
-          </View>
-          <Text style={styles.infoBannerText}>
-            Take a selfie to match your face with your ID
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.selfieCircle,
-            {
-              borderColor: taken ? "#059669" : "#D1D5DB",
-              backgroundColor: taken ? "#ECFDF5" : "#F9FAFB",
-            },
-          ]}
-        >
-          {taken ? (
-            <CheckCircle size={64} color="#059669" />
-          ) : (
-            <Camera size={48} color="#9CA3AF" />
-          )}
-        </View>
-
-        <View style={{ width: "100%", gap: 8 }}>
-          {[
-            "Remove glasses if wearing any",
-            "Face the camera directly",
-            "Make sure your face is well-lit",
-          ].map((tip) => (
-            <View key={tip} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Check size={16} color="#059669" />
-              <Text style={{ fontSize: 13, color: "#6B7280" }}>{tip}</Text>
-            </View>
-          ))}
-        </View>
-
-        <View style={{ width: "100%", gap: 12, marginTop: "auto", marginBottom: 30 }}>
-          {!taken ? (
-            <PaveBtn variant="outline" onPress={() => setTaken(true)}>
-              Take Selfie
-            </PaveBtn>
-          ) : (
-            <PaveBtn variant="ghost" onPress={() => setTaken(false)}>
-              Retake Selfie
-            </PaveBtn>
-          )}
-
-          <PaveBtn onPress={doSubmit} disabled={!taken || selfieMutation.isPending} loading={selfieMutation.isPending}>
-            Submit for Review
-          </PaveBtn>
-        </View>
-      </View>
-    </SafeAreaView>
-  );
+ const [uri,setUri]=useState<string|null>(null);const pNav=usePaveRouter();const mutation=useMutation({mutationFn:()=>kycApi.uploadSelfie(uri!),onSuccess:()=>{Toast.show({type:"success",text1:"Image uploaded"});pNav.toHome();},onError:(error:any)=>Toast.show({type:"error",text1:"Selfie upload failed",text2:error?.response?.data?.message||error?.response?.data?.error||"Please try again."})});
+ const takePhoto=async()=>{const permission=await ImagePicker.requestCameraPermissionsAsync();if(!permission.granted){Alert.alert("Camera permission required","Allow camera access to take a selfie.");return;}const result=await ImagePicker.launchCameraAsync({mediaTypes:["images"],allowsEditing:true,quality:0.8,cameraType:ImagePicker.CameraType.front});if(!result.canceled&&result.assets[0]?.uri)setUri(result.assets[0].uri);};
+ return <SafeAreaView style={styles.container} edges={["top","left","right"]}><PaveHeader title="Selfie Verification" onBack={()=>pNav.goBack()}/><View style={{flex:1,padding:20,justifyContent:"center",alignItems:"center",gap:20}}><Text style={styles.subText}>Take a current selfie to upload using the documented face image field.</Text><View style={styles.selfieCircle}>{uri?<CheckCircle size={64} color="#059669"/>:<Camera size={48} color="#9CA3AF"/>}</View><PaveBtn variant="outline" onPress={takePhoto}>{uri?"Retake Selfie":"Take Selfie"}</PaveBtn><PaveBtn onPress={()=>mutation.mutate()} disabled={!uri||mutation.isPending} loading={mutation.isPending}>Upload Selfie</PaveBtn></View></SafeAreaView>;
 }
 
-// ─── KYC Pending ──────────────────────────────────────────────────────────
 export function KYCPendingScreen() {
   const pNav = usePaveRouter();
 

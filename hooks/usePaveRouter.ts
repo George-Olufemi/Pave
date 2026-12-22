@@ -17,6 +17,7 @@ export function usePaveRouter() {
     toLogin: () => router.push("/(auth)/login" as any),
     toRegister: () => router.push("/(auth)/register" as any),
     toForgotPassword: () => router.push("/(auth)/forgot-password" as any),
+    toResetPassword: () => router.push("/(auth)/reset-password" as any),
     toAcceptInvitation: () => router.push("/(auth)/accept-invitation" as any),
 
     toKycWelcome: () => router.push("/kyc/welcome" as any),

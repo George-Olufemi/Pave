@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Alert,
   Image,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -19,22 +20,25 @@ import {
   CheckCircle,
 } from "lucide-react-native";
 import { useMutation } from "@tanstack/react-query";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import Toast from "react-native-toast-message";
 import { PaveBtn, PaveInput, PaveHeader } from "@/components/PaveUI";
 import { usePaveRouter } from "@/hooks/usePaveRouter";
-import { authApi } from "@/api";
+import { authApi, groupSavingsApi } from "@/api";
+import { setAuthToken, clearAuthSession, getAuthToken } from "@/api/session";
+import type { AxiosError } from "axios";
 
 // ─── Splash Screen ──────────────────────────────────────────────────────────
+type AuthErrorBody = { message?: string; error?: string };
+function logAuthError(action: string, error: AxiosError<AuthErrorBody>) { if (__DEV__) { const base = error.config?.baseURL?.replace(/\/$/, "") || ""; const path = error.config?.url || ""; const url = /^https?:\/\//.test(path) ? path : `${base}/${path.replace(/^\//, "")}`; console.error("Auth request failed", { action, code: error.code, message: error.message, status: error.response?.status, url, platform: Platform.OS }); } }
+function getAuthErrorMessage(error: AxiosError<AuthErrorBody>, action: "login" | "registration") { const status=error.response?.status; const message=error.response?.data?.message||error.response?.data?.error; if(!error.response){if(error.code==="ECONNABORTED"||error.code==="ETIMEDOUT")return "The server is waking up or taking too long. Please try again shortly.";return "We couldn't reach the server. Check your connection and try again.";} if(status===400||status===401)return message||(action==="login"?"Email or password is incorrect.":"Some details were rejected. Check them and try again.");if(status===403)return message||"This account is not permitted to continue. Contact support if you need help.";if(status&&status>=500)return message||"The server is temporarily unavailable or waking up. Please try again shortly.";return message||"The request couldn't be completed. Please try again.";}
+
 export function SplashScreen({ onNext }: { onNext?: () => void }) {
   const pNav = usePaveRouter();
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (onNext) onNext();
-      else pNav.toOnboarding();
-    }, 2200);
-    return () => clearTimeout(timer);
+    let active = true;
+    (async () => { try { const token = await getAuthToken(); if (!active) return; if (!token) { if (onNext) onNext(); else pNav.toOnboarding(); return; } try { await authApi.getProfile(); if (active) pNav.toHome(); } catch (error) { if ((error as AxiosError).response?.status === 401) { if (active) pNav.toLogin(); } else if (active) pNav.toHome(); } } catch { if (active) pNav.toLogin(); } })();
+    return () => { active = false; };
   }, [onNext, pNav]);
 
   return (
@@ -148,28 +152,9 @@ export function LoginScreen() {
   const pNav = usePaveRouter();
 
   const loginMutation = useMutation({
-    mutationFn: (payload: { email: string; password?: string }) =>
-      authApi.login(payload),
-    onSuccess: async (data) => {
-      const token = data?.token || data?.accessToken;
-      if (token) {
-        await AsyncStorage.setItem("accessToken", token);
-      }
-      Toast.show({
-        type: "success",
-        text1: "Login Successful",
-        text2: data?.message || "Welcome back to PAVE!",
-      });
-      pNav.toHome();
-    },
-    onError: async (error: any) => {
-      const errMsg = error?.response?.data?.message || "Unable to sign in. Please check your credentials.";
-      Toast.show({
-        type: "error",
-        text1: "Login Error",
-        text2: errMsg,
-      });
-    },
+    mutationFn: (payload: { email: string; password: string }) => authApi.login(payload),
+    onSuccess: async (data) => { const token = data?.token || data?.accessToken; if (typeof token !== "string" || !token) { Toast.show({ type: "error", text1: "Sign-in incomplete", text2: "The server did not return a session token." }); return; } await clearAuthSession(); await setAuthToken(token); Toast.show({ type: "success", text1: "Login Successful", text2: data?.message || "Welcome back to PAVE!" }); pNav.toHome(); },
+    onError: (error: AxiosError<AuthErrorBody>) => { logAuthError("login", error); Toast.show({ type: "error", text1: "Login Error", text2: getAuthErrorMessage(error, "login") }); },
   });
 
   const doLogin = () => {
@@ -181,7 +166,7 @@ export function LoginScreen() {
       });
       return;
     }
-    loginMutation.mutate({ email, password: pass });
+    loginMutation.mutate({ email: email.trim(), password: pass });
   };
 
   return (
@@ -208,6 +193,9 @@ export function LoginScreen() {
             placeholder="you@example.com"
             value={email}
             onChangeText={setEmail}
+            autoComplete="email"
+            textContentType="emailAddress"
+            autoCorrect={false}
             icon={<Mail size={18} color="#9CA3AF" />}
           />
           <PaveInput
@@ -259,21 +247,21 @@ export function LoginScreen() {
 export function RegisterScreen() {
   const pNav = usePaveRouter();
   const [form, setForm] = useState({
-    firstName: "Iyanoyedd",
-    lastName: "Kayodde",
-    email: "kayoded@yopmail.com",
-    phone: "08024219799",
-    password: "isika09@",
-    confirm: "isika09@",
+    firstName: "",
+    lastName: "",
+    email: "",
+    phone: "",
+    password: "",
+    confirm: "",
   });
 
   const registerMutation = useMutation({
     mutationFn: (payload: any) => authApi.completeRegistration(payload),
     onSuccess: async (data) => {
       const token = data?.token || data?.accessToken;
-      if (token) {
-        await AsyncStorage.setItem("accessToken", token);
-      }
+      if (typeof token !== "string" || !token) { Toast.show({ type: "error", text1: "Registration incomplete", text2: "The server did not return a session token. Please sign in." }); return; }
+      await clearAuthSession();
+      await setAuthToken(token);
       Toast.show({
         type: "success",
         text1: "Registration Successful",
@@ -281,8 +269,9 @@ export function RegisterScreen() {
       });
       pNav.toHome();
     },
-    onError: async (error: any) => {
-      const errMsg = error?.response?.data?.message || "Could not complete registration.";
+    onError: (error: AxiosError<AuthErrorBody>) => {
+      logAuthError("registration", error);
+      const errMsg = getAuthErrorMessage(error, "registration");
       Toast.show({
         type: "error",
         text1: "Registration Error",
@@ -361,6 +350,9 @@ export function RegisterScreen() {
             type="email"
             value={form.email}
             onChangeText={set("email")}
+            autoComplete="email"
+            textContentType="emailAddress"
+            autoCorrect={false}
             icon={<Mail size={18} color="#9CA3AF" />}
           />
 
@@ -427,11 +419,11 @@ export function ForgotPasswordScreen() {
   const forgotPasswordMutation = useMutation({
     mutationFn: (payload: { email: string }) => authApi.forgotPassword(payload),
     onSuccess: () => setSent(true),
-    onError: () => setSent(true),
+    onError: (error: AxiosError<AuthErrorBody>) => Toast.show({ type: "error", text1: "Unable to request reset code", text2: getAuthErrorMessage(error, "registration") }),
   });
 
   const handleSendReset = () => {
-    forgotPasswordMutation.mutate({ email });
+    forgotPasswordMutation.mutate({ email: email.trim() });
   };
 
   return (
@@ -445,7 +437,7 @@ export function ForgotPasswordScreen() {
             </View>
             <Text style={styles.authTitle}>Forgot Password?</Text>
             <Text style={styles.authSub}>
-              No worries! Enter your email address and we{"'"}ll send a reset link.
+              No worries! Enter your email address and we{"'"}ll send a reset code.
             </Text>
             <View style={{ marginTop: 24 }}>
               <PaveInput
@@ -459,7 +451,7 @@ export function ForgotPasswordScreen() {
             </View>
             <View style={{ marginTop: 24 }}>
               <PaveBtn onPress={handleSendReset} disabled={forgotPasswordMutation.isPending} loading={forgotPasswordMutation.isPending}>
-                Send Reset Link
+                Send Reset Code
               </PaveBtn>
             </View>
           </>
@@ -472,7 +464,7 @@ export function ForgotPasswordScreen() {
               Check Your Email
             </Text>
             <Text style={[styles.authSub, { textAlign: "center", marginTop: 8 }]}>
-              We sent a password reset link to{" "}
+              If the request was accepted, a password reset code was sent to{" "}
               <Text style={{ fontWeight: "700", color: "#0D0F1C" }}>
                 {email || "your email"}
               </Text>
@@ -480,7 +472,7 @@ export function ForgotPasswordScreen() {
             <View style={{ width: "100%", gap: 12, marginTop: 32 }}>
               <PaveBtn onPress={() => pNav.toLogin()}>Back to Login</PaveBtn>
               <PaveBtn variant="ghost" onPress={() => setSent(false)}>
-                Resend Email
+                Resend Code
               </PaveBtn>
             </View>
           </View>
@@ -497,13 +489,13 @@ export function AcceptInvitationScreen() {
   const pNav = usePaveRouter();
 
   const inviteMutation = useMutation({
-    mutationFn: (payload: { code: string }) => authApi.acceptInvitation(payload),
+    mutationFn: (inviteCode: string) => groupSavingsApi.joinGroup({ inviteCode }),
     onSuccess: () => setFound(true),
-    onError: () => setFound(true),
+    onError: (error: AxiosError<AuthErrorBody>) => Toast.show({ type: "error", text1: "Unable to join group", text2: error.response?.data?.message || error.response?.data?.error || "The invitation could not be accepted." }),
   });
 
   const verify = () => {
-    inviteMutation.mutate({ code });
+    inviteMutation.mutate(code.trim());
   };
 
   return (
@@ -536,36 +528,9 @@ export function AcceptInvitationScreen() {
           </>
         ) : (
           <View style={{ gap: 16 }}>
-            <View style={styles.inviteFoundBox}>
-              <View style={styles.checkIconBadge}>
-                <Check size={20} color="#FFFFFF" />
-              </View>
-              <View>
-                <Text style={styles.inviteStatus}>Invitation Found!</Text>
-                <Text style={styles.inviteName}>Okonkwo Community Group</Text>
-              </View>
-            </View>
+            <View style={styles.inviteFoundBox}><View style={styles.checkIconBadge}><Check size={20} color="#FFFFFF" /></View><View><Text style={styles.inviteStatus}>Join request accepted</Text><Text style={styles.inviteName}>Check your groups for the result.</Text></View></View>
 
-            <View style={styles.inviteDetailsCard}>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Admin</Text>
-                <Text style={styles.detailValue}>Chibuike Okonkwo</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Group Type</Text>
-                <Text style={styles.detailValue}>Community Thrift</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Members</Text>
-                <Text style={styles.detailValue}>24 members</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Monthly Target</Text>
-                <Text style={styles.detailValue}>₦50,000</Text>
-              </View>
-            </View>
-
-            <PaveBtn onPress={() => pNav.toRegister()}>Accept & Register</PaveBtn>
+            <PaveBtn onPress={() => pNav.toHome()}>Continue</PaveBtn>
             <PaveBtn variant="ghost" onPress={() => setFound(false)}>
               Use Different Code
             </PaveBtn>

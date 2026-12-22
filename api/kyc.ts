@@ -1,39 +1,23 @@
+import { authApi } from "./auth";
 import axiosInstance from "./axiosInstance";
 
-export interface SubmitNINPayload {
-  nin: string;
-}
-
-export interface UploadSelfiePayload {
-  selfieUri?: string;
-  base64?: string;
-}
-
-export interface UploadIDPayload {
-  idType: string;
-  idNumber?: string;
-  frontImageUri?: string;
-  backImageUri?: string;
-}
-
 export const kycApi = {
-  getStatus: async () => {
-    const response = await axiosInstance.get("/api/v1/kyc/status");
-    return response.data;
+  getStatus: async () => (await axiosInstance.get("/api/v1/kyc/status")).data,
+  submitNIN: async (payload: { nin: string; ninFrontId: string; ninBackId: string }) => {
+    const body = new FormData();
+    body.append("nin", payload.nin);
+    body.append("ninFrontId", { uri: payload.ninFrontId, name: "nin-front.jpg", type: "image/jpeg" } as unknown as Blob);
+    body.append("ninBackId", { uri: payload.ninBackId, name: "nin-back.jpg", type: "image/jpeg" } as unknown as Blob);
+    return authApi.validateNIN(body);
   },
-
-  submitNIN: async (payload: SubmitNINPayload) => {
-    const response = await axiosInstance.post("/api/v1/user/validateNIN", payload);
-    return response.data;
+  uploadSelfie: async (uri: string) => {
+    const body = new FormData();
+    body.append("face", { uri, name: "face.jpg", type: "image/jpeg" } as unknown as Blob);
+    return authApi.uploadImage(body);
   },
-
-  uploadSelfie: async (payload: UploadSelfiePayload) => {
-    const response = await axiosInstance.post("/api/v1/auth/uploadImage", payload);
-    return response.data;
-  },
-
-  uploadID: async (payload: UploadIDPayload) => {
-    const response = await axiosInstance.post("/api/v1/auth/uploadBillImage", payload);
-    return response.data;
+  uploadBillImage: async (uri: string) => {
+    const body = new FormData();
+    body.append("nepaBill", { uri, name: "proof-of-address.jpg", type: "image/jpeg" } as unknown as Blob);
+    return authApi.uploadBillImage(body);
   },
 };

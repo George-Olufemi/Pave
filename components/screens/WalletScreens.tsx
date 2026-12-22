@@ -47,7 +47,7 @@ import { walletApi, transactionsApi, billsApi, DataVariation, TvVariation } from
 export function WalletScreen() {
   const pNav = usePaveRouter();
 
-  const { data: balanceData } = useQuery({
+  const { data: balanceData, isLoading: balanceLoading, isError: balanceError } = useQuery({
     queryKey: ["walletBalance"],
     queryFn: walletApi.getWalletBalance,
   });
@@ -62,10 +62,10 @@ export function WalletScreen() {
     queryFn: transactionsApi.getAllTransactions,
   });
 
-  const currentBalance = balanceData?.balance ?? balanceData?.data?.balance ?? 0;
-  const userAccount = accountData?.user || accountData?.data?.user || accountData?.data || accountData;
-  const accountNumber = userAccount?.accountNumber || "9817313891";
-  const bankName = userAccount?.bankName || "Wema Bank";
+  const currentBalance = balanceData?.balance ?? balanceData?.data?.balance;
+  const userAccount = accountData?.user || accountData?.data?.user || accountData?.data;
+  const accountNumber = userAccount?.accountNumber;
+  const bankName = userAccount?.bankName;
 
   const transactionsList: ApiTransaction[] = txData?.transactions || txData?.data?.transactions || txData?.data || [];
 
@@ -89,16 +89,16 @@ export function WalletScreen() {
 
           <Text style={styles.availText}>Available Balance</Text>
           <Text style={styles.walletVal}>
-            {fmt(currentBalance)}
+            {balanceLoading ? "Loading?" : balanceError || currentBalance == null ? "Balance unavailable" : fmt(currentBalance)}
           </Text>
 
           <TouchableOpacity
             style={styles.virtPill}
-            onPress={() => Toast.show({ type: "success", text1: "Copied!", text2: "Virtual Account Number copied to clipboard" })}
+
           >
             <Landmark size={14} color="rgba(255,255,255,0.8)" />
-            <Text style={styles.virtText}>PAVE / {bankName}: </Text>
-            <Text style={styles.virtNum}>{accountNumber}</Text>
+            <Text style={styles.virtText}>{bankName || "Account details unavailable"} </Text>
+            <Text style={styles.virtNum}>{accountNumber || "Not provided"}</Text>
             <Copy size={12} color="rgba(255,255,255,0.8)" />
           </TouchableOpacity>
         </View>
@@ -193,7 +193,7 @@ export function FundWalletScreen() {
   const [amount, setAmount] = useState("20000");
   const pNav = usePaveRouter();
 
-  const { data: accountDetailsRes, refetch: refetchAccount } = useQuery({
+  const { data: accountDetailsRes, isLoading: accountLoading, isError: accountError } = useQuery({
     queryKey: ["userAccountDetails"],
     queryFn: walletApi.getUserAccountDetails,
   });
@@ -203,9 +203,9 @@ export function FundWalletScreen() {
     accountDetailsRes?.data?.user ||
     accountDetailsRes?.data ||
     accountDetailsRes;
-  const bankName = userAccount?.bankName || "Wema Bank";
-  const accountNumber = userAccount?.accountNumber || "9817313891";
-  const accountName = userAccount?.accountName || "PACEPLOYTLTD/KAYODE IYANOYE";
+  const bankName = userAccount?.bankName;
+  const accountNumber = userAccount?.accountNumber;
+  const accountName = userAccount?.accountName;
 
   const fundMutation = useMutation({
     mutationFn: (payload: { amount: number }) => walletApi.initializePayment(payload),
@@ -297,25 +297,20 @@ export function FundWalletScreen() {
               <View style={styles.bankDetailRow}>
                 <Text style={styles.detailLabel}>Bank Name</Text>
                 <Text style={styles.detailVal}>
-                  {bankName ? (bankName.toLowerCase().includes("pave") ? bankName : `${bankName} / PAVE`) : "Wema Bank / PAVE"}
+                  {bankName || (accountLoading ? "Loading account details?" : accountError ? "Account details unavailable" : "Not provided")}
                 </Text>
               </View>
               <View style={styles.bankDetailRow}>
                 <Text style={styles.detailLabel}>Account Number</Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <Text style={[styles.detailVal, { fontFamily: "monospace", fontSize: 16 }]}>
-                    {accountNumber}
+                    {accountNumber || "Not provided"}
                   </Text>
-                  <TouchableOpacity
-                    onPress={() => Toast.show({ type: "success", text1: "Copied!", text2: "Account number copied" })}
-                  >
-                    <Copy size={16} color="#3730A3" />
-                  </TouchableOpacity>
                 </View>
               </View>
               <View style={styles.bankDetailRow}>
                 <Text style={styles.detailLabel}>Account Name</Text>
-                <Text style={styles.detailVal}>{accountName}</Text>
+                <Text style={styles.detailVal}>{accountName || "Not provided"}</Text>
               </View>
             </View>
           </View>
