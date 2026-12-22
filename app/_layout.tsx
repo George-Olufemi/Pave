@@ -1,6 +1,6 @@
 import "../global.css";
 import React, { useEffect, useState, useSyncExternalStore } from "react";
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { getAuthToken, getAuthSnapshot, subscribeToAuth } from "@/api/session";
 function RouteGuard() {
   const router = useRouter();
   const pathname = usePathname();
+  const segments = useSegments();
   const token = useSyncExternalStore(subscribeToAuth, getAuthSnapshot, getAuthSnapshot);
   const [ready, setReady] = useState(false);
 
@@ -22,9 +23,10 @@ function RouteGuard() {
 
   useEffect(() => {
     const publicRoutes = ["/", "/onboarding", "/login", "/register", "/forgot-password", "/reset-password"];
-    const isPublic = publicRoutes.includes(pathname);
+    const isTabsHome = segments[0] === "(tabs)" && segments[1] === "index";
+    const isPublic = publicRoutes.includes(pathname) && !isTabsHome;
     if (ready && token === null && !isPublic) router.replace("/(auth)/login");
-  }, [pathname, ready, router, token]);
+  }, [pathname, ready, router, segments, token]);
 
   return null;
 }
