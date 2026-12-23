@@ -12,7 +12,7 @@ export const transactionsApi = {
   },
 
   getById: async (id: string) => {
-    const response = await axiosInstance.get(`/api/v1/transaction/getById/${id}`);
+    const response = await axiosInstance.get(`/api/v1/transaction/getTransactionById/${id}`);
     return response.data;
   },
 };

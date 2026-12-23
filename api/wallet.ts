@@ -5,11 +5,10 @@ export interface InitializePaymentPayload {
 }
 
 export interface TransferPayload {
-  recipient: string;
-  bankName?: string;
-  accountNumber?: string;
-  amount: number;
-  narration?: string;
+  amount: string;
+  accountNumber: string;
+  bankCode: string;
+  reason: string;
 }
 
 export interface PayBillPayload {
@@ -67,8 +66,22 @@ export const walletApi = {
     return response.data;
   },
 
+  getBanks: async () => {
+    const response = await axiosInstance.get("/api/v1/transfer/bankList");
+    return response.data;
+  },
+
+  verifyAccountName: async (accountNumber: string, bankCode: string) => {
+    const response = await axiosInstance.post(
+      "/api/v1/transfer/verifyAccountName",
+      {},
+      { params: { accountNumber, bankCode } },
+    );
+    return response.data;
+  },
+
   transferFunds: async (payload: TransferPayload) => {
-    const response = await axiosInstance.post("/api/v1/transaction/transfer", payload);
+    const response = await axiosInstance.post("/api/v1/transfer/make-transfer", payload);
     return response.data;
   },
 };

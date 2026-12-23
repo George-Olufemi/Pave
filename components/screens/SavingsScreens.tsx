@@ -427,7 +427,7 @@ export function SavingsDetailScreen({ savingId }: { savingId?: string }) {
             </View>
           </View>
 
-          <View style={{ marginTop: 20 }}>
+        <View style={{ marginTop: 20 }}>
             <Text style={styles.heroLabel}>Saved so far</Text>
             <Text style={styles.heroVal}>{fmt(currentSaved)}</Text>
             <Text style={styles.heroTarget}>Target Goal: {fmt(targetAmount)}</Text>
@@ -596,6 +596,7 @@ export function SavingsProgramsScreen() {
 // ─── Join Program Screen ────────────────────────────────────────────────────
 export function JoinProgramScreen() {
   const p = MOCK_PROGRAMS[0];
+  const [inviteCode, setInviteCode] = useState("");
   const pNav = usePaveRouter();
   const { checkKycAndProceed } = useKycCheck();
 
@@ -609,19 +610,16 @@ export function JoinProgramScreen() {
       });
       pNav.toSavingsPrograms();
     },
-    onError: () => {
-      Toast.show({
-        type: "success",
-        text1: "Joined Group",
-        text2: `Welcome to ${p.name}!`,
-      });
-      pNav.toSavingsPrograms();
-    },
+    onError: (error: any) => { Toast.show({ type: "error", text1: "Could not join group", text2: error?.response?.data?.message || "Please check the invite code and try again." }); },
   });
 
   const handleConfirmJoin = () => {
     checkKycAndProceed(() => {
-      joinMutation.mutate({ inviteCode: "PAVE123" });
+      if (!inviteCode.trim()) {
+        Toast.show({ type: "error", text1: "Invite code required", text2: "Enter the group invite code to continue." });
+        return;
+      }
+      joinMutation.mutate({ inviteCode: inviteCode.trim() });
     });
   };
 
@@ -653,6 +651,7 @@ export function JoinProgramScreen() {
           </View>
         </View>
 
+        <PaveInput label="Invite code" placeholder="Enter invite code" value={inviteCode} onChangeText={setInviteCode} />
         <View style={{ marginTop: 20 }}>
           <PaveBtn onPress={handleConfirmJoin} disabled={joinMutation.isPending} loading={joinMutation.isPending}>
             Agree & Join Group

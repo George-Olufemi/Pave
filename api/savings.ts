@@ -26,17 +26,17 @@ export const savingsApi = {
   },
 
   getAllSavings: async () => {
-    const response = await axiosInstance.get("/api/v1/savings/get-savings");
+    const response = await axiosInstance.get("/api/v1/saving/get-savings");
     return response.data;
   },
 
   getSavingById: async (id: string | number) => {
-    const response = await axiosInstance.get(`/api/v1/savings/get-saving/${id}`);
+    const response = await axiosInstance.get(`/api/v1/saving/get-saving/${id}`);
     return response.data;
   },
 
   getSavingsDetail: async (id: string | number) => {
-    const response = await axiosInstance.get(`/api/v1/savings/get-saving/${id}`);
+    const response = await axiosInstance.get(`/api/v1/saving/get-saving/${id}`);
     return response.data;
   },
 

@@ -35,7 +35,7 @@ import {
   ChevronDown,
   CheckCircle,
 } from "lucide-react-native";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Toast from "react-native-toast-message";
 import { useLocalSearchParams } from "expo-router";
 import { fmt, ApiTransaction, isCreditTransaction, formatTxDate } from "@/constants/pave-data";
@@ -190,7 +190,7 @@ export function WalletScreen() {
 // ─── Fund Wallet Screen ──────────────────────────────────────────────────────
 export function FundWalletScreen() {
   const [method, setMethod] = useState("bank");
-  const [amount, setAmount] = useState("20000");
+  const [amount, setAmount] = useState("");
   const pNav = usePaveRouter();
 
   const { data: accountDetailsRes, isLoading: accountLoading, isError: accountError } = useQuery({
@@ -339,91 +339,89 @@ export function FundWalletScreen() {
 
 // ─── Transfer Screen ─────────────────────────────────────────────────────────
 export function TransferScreen() {
-  const [tab, setTab] = useState("bank");
   const [accountNo, setAccountNo] = useState("");
-  const [bank, setBank] = useState("");
+  const [bank, setBank] = useState<{ name: string; code: string } | null>(null);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [search, setSearch] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [verifiedName, setVerifiedName] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const pNav = usePaveRouter();
-
+  const queryClient = useQueryClient();
+  const { data: banksResult, isLoading: banksLoading, isError: banksError } = useQuery({ queryKey: ["transferBanks"], queryFn: walletApi.getBanks });
+  const rawBanks = banksResult?.data?.banks || banksResult?.banks || banksResult?.data || banksResult || [];
+  const banks: { name: string; code: string }[] = Array.isArray(rawBanks) ? rawBanks : [];
+  const verifyMutation = useMutation({
+    mutationFn: () => walletApi.verifyAccountName(accountNo, bank!.code),
+    onSuccess: (res) => setVerifiedName(res?.data?.account_name || res?.account_name || res?.data?.accountName || res?.accountName || ""),
+  });
   const transferMutation = useMutation({
-    mutationFn: (payload: any) => walletApi.transferFunds(payload),
-    onSuccess: () => {
-      Toast.show({
-        type: "success",
-        text1: "Transfer Successful",
-        text2: `₦${amount} sent successfully to recipient!`,
-      });
+    retry: false,
+    mutationFn: walletApi.transferFunds,
+    onSuccess: async (res) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["walletBalance"] }),
+        queryClient.invalidateQueries({ queryKey: ["recentTransactions"] }),
+      ]);
+      const status = String(res?.transaction?.status || res?.data?.transaction?.status || res?.status || "").toLowerCase();
+      Toast.show(status === "pending"
+        ? { type: "info", text1: "Transfer Pending", text2: "Check transactions for its final status." }
+        : { type: "success", text1: "Transfer Submitted", text2: "The transfer request was accepted." });
       pNav.toWallet();
     },
     onError: (error: any) => {
-      const errMsg = error?.response?.data?.message || "Transfer failed.";
-      Toast.show({
-        type: "error",
-        text1: "Transfer Failed",
-        text2: errMsg,
-      });
+      const timedOut = error?.code === "ECONNABORTED" || error?.message?.toLowerCase?.().includes("timeout");
+      Toast.show({ type: "error", text1: timedOut ? "Transfer Status Unknown" : "Transfer Failed", text2: timedOut ? "Check your transactions before retrying." : error?.response?.data?.message || "The transfer was not confirmed." });
     },
   });
-
-  const handleTransfer = () => {
-    if (!accountNo || !amount) {
-      Toast.show({ type: "error", text1: "Missing Fields", text2: "Account number and amount are required" });
+  const handleTransfer = async () => {
+    if (!bank || !accountNo || !amount) {
+      Toast.show({ type: "error", text1: "Missing Fields", text2: "Bank, account number and amount are required." }); return;
+    }
+    if (!verifiedName) {
+      try { await verifyMutation.mutateAsync(); }
+      catch (error: any) { Toast.show({ type: "error", text1: "Verification Failed", text2: error?.response?.data?.message || "Could not verify this account." }); }
       return;
     }
-    transferMutation.mutate({
-      recipient: accountNo,
-      bankName: bank,
-      accountNumber: accountNo,
-      amount: Number(amount),
-      narration: note,
-    });
+    setConfirming(true);
   };
+  const submitTransfer = () => {
+    Toast.show({ type: "error", text1: "Transfer blocked", text2: "The documented transfer endpoint has no PIN field or PIN verification step. Contact support before proceeding." });
+  };
+  const chooseBank = (item: { name: string; code: string }) => { setBank(item); setVerifiedName(""); setPickerOpen(false); setSearch(""); };
 
   return (
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
       <PaveHeader title="Transfer Money" onBack={() => pNav.goBack()} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-        <PaveInput
-          label="Account Number"
-          placeholder="0123456789"
-          type="number"
-          value={accountNo}
-          onChangeText={setAccountNo}
-        />
-        <PaveInput
-          label="Bank Name"
-          placeholder="Select Bank"
-          value={bank}
-          onChangeText={setBank}
-        />
-        <PaveInput
-          label="Amount (₦)"
-          placeholder="0.00"
-          type="number"
-          value={amount}
-          onChangeText={setAmount}
-        />
-        <PaveInput
-          label="Narration / Note (Optional)"
-          placeholder="What's this for?"
-          value={note}
-          onChangeText={setNote}
-        />
-        <View style={{ marginTop: 20 }}>
-          <PaveBtn
-            onPress={handleTransfer}
-            disabled={transferMutation.isPending}
-            loading={transferMutation.isPending}
-          >
-            <Text style={styles.methodTextActive}>Send {fmt(Number(amount) || 0)}</Text>
-          </PaveBtn>
-        </View>
+        {confirming ? <View style={{ gap: 12, padding: 18, backgroundColor: "#F9FAFB", borderRadius: 16 }}>
+          <Text style={{ fontWeight: "700", fontSize: 18, color: "#0D0F1C" }}>Confirm transfer</Text>
+          <Text>Recipient: {verifiedName}</Text><Text style={{ color: "#B91C1C" }}>Transfer blocked: the backend has no documented PIN step. No transfer will be sent.</Text><Text>Bank: {bank?.name}</Text><Text>Account: {accountNo}</Text><Text>Amount: {fmt(Number(amount) || 0)}</Text>
+          <PaveBtn onPress={submitTransfer} variant="outline">Transfer unavailable</PaveBtn>
+          <PaveBtn variant="outline" onPress={() => setConfirming(false)} disabled={transferMutation.isPending}>Go back</PaveBtn>
+        </View> : <>
+          <PaveInput label="Account Number" placeholder="Account number" type="number" value={accountNo} onChangeText={(value) => { setAccountNo(value); setVerifiedName(""); }} />
+          <TouchableOpacity style={{ padding: 16, borderWidth: 1, borderColor: "#E5E7EB", borderRadius: 12 }} onPress={() => setPickerOpen(true)}>
+            <Text style={{ color: "#6B7280", fontSize: 12 }}>Bank</Text><Text>{bank?.name || (banksLoading ? "Loading banks..." : "Select bank")}</Text>
+          </TouchableOpacity>
+          {banksError && <Text style={{ color: "#B91C1C" }}>Could not load banks. Please try again.</Text>}
+          {verifiedName ? <Text style={{ color: "#047857", fontWeight: "600" }}>Verified account name: {verifiedName}</Text> : null}
+          <PaveInput label="Amount" placeholder="0.00" type="number" value={amount} onChangeText={setAmount} />
+          <PaveInput label="Reason" placeholder="Reason for transfer" value={note} onChangeText={setNote} />
+          <PaveBtn onPress={handleTransfer} disabled={verifyMutation.isPending || transferMutation.isPending || !bank} loading={verifyMutation.isPending || transferMutation.isPending}>{verifiedName ? `Review ${fmt(Number(amount) || 0)}` : "Verify account"}</PaveBtn>
+        </>}
+        <Modal visible={pickerOpen} animationType="slide" onRequestClose={() => setPickerOpen(false)}>
+          <SafeAreaView style={{ flex: 1, padding: 20, backgroundColor: "#FFF" }}>
+            <PaveHeader title="Select bank" onBack={() => setPickerOpen(false)} />
+            <PaveInput placeholder="Search banks" value={search} onChangeText={setSearch} />
+            <FlatList data={banks.filter((item) => item.name?.toLowerCase().includes(search.toLowerCase()))} keyExtractor={(item, index) => `${item.code}-${index}`} renderItem={({ item }) => <TouchableOpacity onPress={() => chooseBank(item)} style={{ padding: 16, borderBottomWidth: 1, borderColor: "#EEE" }}><Text>{item.name}</Text></TouchableOpacity>} ListEmptyComponent={<Text>{banksLoading ? "Loading banks..." : "No banks found"}</Text>} />
+          </SafeAreaView>
+        </Modal>
       </ScrollView>
     </SafeAreaView>
   );
 }
-
 // ─── Bills Screen ────────────────────────────────────────────────────────────
 export function BillsScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();

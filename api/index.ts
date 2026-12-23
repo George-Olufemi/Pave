@@ -12,3 +12,4 @@ export * from "./notifications";
 export * from "./transactions";
 export * from "./user";
 export * from "./bills";
+export * from "./pin";

@@ -28,7 +28,7 @@ export function NotificationsScreen() {
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
 
-  const { data: notifRes, isLoading, refetch } = useQuery({
+  const { data: notifRes, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["notifications"],
     queryFn: notificationsApi.getNotifications,
   });
@@ -134,6 +134,8 @@ export function NotificationsScreen() {
             <ActivityIndicator size="small" color="#3730A3" />
             <Text style={styles.loadingText}>Loading notifications...</Text>
           </View>
+        ) : isError ? (
+          <View style={styles.emptyCard}><Text style={styles.emptyTitle}>Notifications unavailable</Text><Text style={styles.emptyText}>{(error as any)?.response?.data?.message || "Could not load notifications. Try again."}</Text></View>
         ) : notifications.length === 0 ? (
           <View style={styles.emptyCard}>
             <Bell size={32} color="#9CA3AF" />

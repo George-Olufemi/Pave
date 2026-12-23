@@ -13,22 +13,12 @@ export interface ApiNotificationItem {
 
 export const notificationsApi = {
   getNotifications: async () => {
-    try {
-      const response = await axiosInstance.get("/api/v1/notifications");
-      return response.data;
-    } catch {
-      const response = await axiosInstance.get("/api/v1/notification/getUserNotification");
-      return response.data;
-    }
+    const response = await axiosInstance.get("/api/v1/notifications/getUserNotifications");
+    return response.data;
   },
 
   markAllAsRead: async () => {
-    try {
-      const response = await axiosInstance.patch("/api/v1/notifications/mark-all-as-read");
-      return response.data;
-    } catch {
-      const response = await axiosInstance.patch("/api/v1/notification/mark-all-read");
-      return response.data;
-    }
+    const response = await axiosInstance.patch("/api/v1/notifications/mark-all-as-read");
+    return response.data;
   },
 };
