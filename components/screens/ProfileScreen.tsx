@@ -51,6 +51,7 @@ export function ProfileScreen() {
       sub: isKycVerified ? "Verified" : `Status: ${user?.kycStatus || "pending"}`,
       action: () => (isKycVerified ? pNav.toKycApproved() : pNav.toKycWelcome()),
     },
+    { icon: <ShieldCheck size={20} color="#3730A3" />, label: "PIN security", sub: "Create, update or reset your PIN", action: () => pNav.router.push("/pin" as any) },
     { icon: <Settings size={20} color="#3730A3" />, label: "App Settings", sub: "Biometrics, Notifications, Privacy", action: () => pNav.toSettings() },
     { icon: <Bell size={20} color="#7C3AED" />, label: "Notifications & Alerts", sub: "Preferences", action: () => pNav.toNotifications() },
     { icon: <Share2 size={20} color="#DB2777" />, label: "Join a group", sub: "Join a savings group with your friends", action: () => pNav.toAcceptInvitation() },

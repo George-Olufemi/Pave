@@ -60,6 +60,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="fund-wallet" />
           <Stack.Screen name="transfer" />
+          <Stack.Screen name="pin" />
           <Stack.Screen name="bills" />
           <Stack.Screen name="airtime" />
           <Stack.Screen name="create-savings" />

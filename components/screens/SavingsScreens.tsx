@@ -602,11 +602,11 @@ export function JoinProgramScreen() {
 
   const joinMutation = useMutation({
     mutationFn: (payload: any) => groupSavingsApi.joinGroup(payload),
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       Toast.show({
         type: "success",
         text1: "Joined Group",
-        text2: `Welcome to ${p.name}!`,
+        text2: res?.message,
       });
       pNav.toSavingsPrograms();
     },
@@ -627,30 +627,7 @@ export function JoinProgramScreen() {
     <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
       <PaveHeader title="Group Details" onBack={() => pNav.goBack()} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-        <View style={styles.joinHeroBox}>
-          <View style={styles.joinHeroIcon}>
-            <Users size={28} color="#FFFFFF" />
-          </View>
-          <Text style={styles.joinHeroTitle}>{p.name}</Text>
-          <Text style={styles.joinHeroSub}>Managed by {p.admin}</Text>
-        </View>
-
-        <View style={styles.rulesCard}>
-          <Text style={styles.rulesTitle}>Group Terms & Rules</Text>
-          <View style={styles.ruleRow}>
-            <Text style={styles.ruleLabel}>Contribution Target</Text>
-            <Text style={styles.ruleVal}>₦45,000 / month</Text>
-          </View>
-          <View style={styles.ruleRow}>
-            <Text style={styles.ruleLabel}>Total Members</Text>
-            <Text style={styles.ruleVal}>{p.members} Members</Text>
-          </View>
-          <View style={styles.ruleRow}>
-            <Text style={styles.ruleLabel}>Payout System</Text>
-            <Text style={styles.ruleVal}>Rotational Monthly</Text>
-          </View>
-        </View>
-
+        <Text style={{ fontSize: 20, fontWeight: "700", color: "#0D0F1C" }}>Join a savings group</Text>
         <PaveInput label="Invite code" placeholder="Enter invite code" value={inviteCode} onChangeText={setInviteCode} />
         <View style={{ marginTop: 20 }}>
           <PaveBtn onPress={handleConfirmJoin} disabled={joinMutation.isPending} loading={joinMutation.isPending}>
