@@ -83,10 +83,11 @@ export function PaveBtn({
 interface PaveInputProps {
   label?: string;
   placeholder?: string;
-  type?: "text" | "password" | "email" | "tel" | "number";
+  type?: "text" | "password" | "email" | "tel" | "number" | "pin";
   autoComplete?: "off" | "email" | "username" | "current-password" | "new-password";
   textContentType?: "emailAddress" | "username" | "password" | "newPassword";
   autoCorrect?: boolean;
+  disabled?: boolean;
   value?: string;
   onChangeText?: (text: string) => void;
   icon?: React.ReactNode;
@@ -101,6 +102,7 @@ export function PaveInput({
   autoComplete,
   textContentType,
   autoCorrect = false,
+  disabled = false,
   value,
   onChangeText,
   icon,
@@ -108,7 +110,7 @@ export function PaveInput({
   style,
 }: PaveInputProps) {
   const [showPassword, setShowPassword] = useState(false);
-  const isPassword = type === "password";
+  const isPassword = type === "password" || type === "pin";
 
   return (
     <View style={[styles.inputContainer, style]}>
@@ -129,7 +131,7 @@ export function PaveInput({
               ? "email-address"
               : type === "tel"
               ? "phone-pad"
-              : type === "number"
+              : type === "number" || type === "pin"
               ? "numeric"
               : "default"
           }
@@ -139,10 +141,12 @@ export function PaveInput({
           autoComplete={autoComplete}
           textContentType={textContentType}
           autoCorrect={autoCorrect}
+          editable={!disabled}
         />
         {isPassword && (
           <TouchableOpacity
             style={styles.inputIconRight}
+            disabled={disabled}
             onPress={() => setShowPassword(!showPassword)}
           >
             {showPassword ? <EyeOff size={18} color="#9CA3AF" /> : <Eye size={18} color="#9CA3AF" />}
@@ -191,12 +195,13 @@ interface PaveHeaderProps {
   title: string;
   onBack?: () => void;
   right?: React.ReactNode;
+  disabled?: boolean;
 }
 
-export function PaveHeader({ title, onBack, right }: PaveHeaderProps) {
+export function PaveHeader({ title, onBack, right, disabled = false }: PaveHeaderProps) {
   return (
     <View style={styles.headerContainer}>
-      <TouchableOpacity onPress={onBack} style={styles.headerBackButton}>
+      <TouchableOpacity onPress={onBack} disabled={disabled} style={styles.headerBackButton}>
         <ArrowLeft size={18} color="#0D0F1C" />
       </TouchableOpacity>
       <Text style={styles.headerTitle}>{title}</Text>

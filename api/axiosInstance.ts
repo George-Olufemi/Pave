@@ -32,11 +32,21 @@ axiosInstance.interceptors.response.use(
     const url = error?.config?.url ?? "";
     const isPublicAuth = PUBLIC_AUTH_PATHS.some((path) => url.endsWith(path));
     if (error?.response?.status === 401 && !isPublicAuth && !signingOut) {
-      signingOut = true;
-      try {
-        await clearAuthSession();
-      } finally {
-        signingOut = false;
+      if (url.endsWith("/api/v1/pin/verify-pin")) {
+        // A rejected PIN can be 401 while the bearer token is still valid.
+        // Revalidate the session so only an expired login token signs out.
+        try {
+          await axiosInstance.get("/api/v1/auth/getProfile");
+        } catch {
+          // getProfile's own 401 handler clears an expired session.
+        }
+      } else {
+        signingOut = true;
+        try {
+          await clearAuthSession();
+        } finally {
+          signingOut = false;
+        }
       }
     }
     return Promise.reject(error);

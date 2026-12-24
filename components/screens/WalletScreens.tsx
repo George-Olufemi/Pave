@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
+  BackHandler,
   TouchableOpacity,
   Pressable,
   ScrollView,
@@ -348,23 +349,32 @@ export function TransferScreen() {
   const [verifiedName, setVerifiedName] = useState("");
   const [verifiedFor, setVerifiedFor] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [pin, setPin] = useState("");
   const [statusUnknown, setStatusUnknown] = useState(false);
   const [checkedTransactions, setCheckedTransactions] = useState(false);
   const submitLock = useRef(false);
   const pNav = usePaveRouter();
   const queryClient = useQueryClient();
-  const { data: balanceData } = useQuery({ queryKey: ["walletBalance"], queryFn: walletApi.getWalletBalance });
+  const { data: balanceData, isLoading: balanceLoading, isError: balanceError } = useQuery({ queryKey: ["walletBalance"], queryFn: walletApi.getWalletBalance });
   const { data: banksResult, isLoading: banksLoading, isError: banksError } = useQuery({ queryKey: ["transferBanks"], queryFn: walletApi.getBanks });
   const rawBanks = banksResult?.data?.banks || banksResult?.banks || banksResult?.data || banksResult || [];
   const banks: { name: string; code: string }[] = Array.isArray(rawBanks) ? rawBanks : [];
   const currentBalance = Number(balanceData?.balance ?? balanceData?.data?.balance);
+  const balanceUnavailable = balanceLoading || balanceError || !Number.isFinite(currentBalance);
   const verifiedKey = bank ? `${bank.code}:${accountNo}` : "";
   const verifyMutation = useMutation({
     mutationFn: (target: { accountNumber: string; bankCode: string }) => walletApi.verifyAccountName(target.accountNumber, target.bankCode),
     onSuccess: (res, target) => {
       if (`${target.bankCode}:${target.accountNumber}` !== verifiedKey) return;
-      setVerifiedName(res?.data?.account_name || res?.account_name || res?.data?.accountName || res?.accountName || "");
+      const name = res?.data?.account_name || res?.account_name || res?.data?.accountName || res?.accountName || "";
+      if (!name) {
+        setVerifiedName("");
+        setVerifiedFor("");
+        Toast.show({ type: "error", text1: "Account name unavailable", text2: "The bank did not return a verified account name." });
+        return;
+      }
+      setVerifiedName(name);
       setVerifiedFor(`${target.bankCode}:${target.accountNumber}`);
     },
   });
@@ -374,12 +384,19 @@ export function TransferScreen() {
     queryClient.invalidateQueries({ queryKey: ["transactions"] }),
   ]);
   const sendTransfer = useMutation({ retry: false, mutationFn: walletApi.transferFunds });
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => submitLock.current);
+    return () => subscription.remove();
+  }, []);
   const handleReview = async () => {
     const value = Number(amount);
     if (!bank || !accountNo || !amount || !Number.isFinite(value) || value <= 0) {
       Toast.show({ type: "error", text1: "Invalid transfer", text2: "Select a bank and enter an account number and amount greater than zero." }); return;
     }
-    if (!Number.isFinite(currentBalance) || value > currentBalance) {
+    if (balanceUnavailable) {
+      Toast.show({ type: "error", text1: "Balance unavailable", text2: "Try again after your balance loads." }); return;
+    }
+    if (value > currentBalance) {
       Toast.show({ type: "error", text1: "Insufficient balance", text2: "The amount must not exceed your available balance." }); return;
     }
     if (verifiedFor !== verifiedKey || !verifiedName) {
@@ -396,17 +413,20 @@ export function TransferScreen() {
     }
     if (!pin) { Toast.show({ type: "error", text1: "PIN required", text2: "Enter your PIN to verify this transfer." }); return; }
     submitLock.current = true;
+    setIsSubmitting(true);
     setStatusUnknown(false); setCheckedTransactions(false);
     try {
       const pinResult = await pinApi.verifyPin(pin);
       if (pinResult?.success === false || pinResult?.valid === false || pinResult?.isValid === false) {
         Toast.show({ type: "error", text1: "PIN verification failed", text2: pinResult?.message || "The server did not accept this PIN." });
         submitLock.current = false;
+        setIsSubmitting(false);
         return;
       }
     } catch (error: any) {
       Toast.show({ type: "error", text1: "PIN verification failed", text2: error?.response?.data?.message || error?.response?.data?.error || error?.message || "PIN is missing or expired. Verify it and try again." });
       submitLock.current = false;
+      setIsSubmitting(false);
       return;
     }
     try {
@@ -414,9 +434,20 @@ export function TransferScreen() {
       await refreshTransferQueries();
       const status = String(result?.transaction?.status || result?.data?.transaction?.status || result?.status || "").toLowerCase();
       if (status === "failed") Toast.show({ type: "error", text1: "Transfer failed", text2: result?.message || result?.transaction?.message || "The server reported that the transfer failed." });
-      else if (status === "pending") Toast.show({ type: "info", text1: "Transfer pending", text2: result?.message || "Check transactions for its final status." });
-      else Toast.show({ type: "success", text1: "Transfer submitted", text2: result?.message || "The server accepted the transfer request." });
-      setPin("");
+      else {
+        if (status === "pending") Toast.show({ type: "info", text1: "Transfer pending", text2: result?.message || "Check transactions for its final status." });
+        else Toast.show({ type: "success", text1: "Transfer submitted", text2: result?.message || "The server accepted the transfer request." });
+        setPin("");
+        setAmount("");
+        setNote("");
+        setAccountNo("");
+        setBank(null);
+        setSearch("");
+        setVerifiedName("");
+        setVerifiedFor("");
+        setConfirming(false);
+        pNav.toTransactions();
+      }
     } catch (error: any) {
       const status = error?.response?.status;
       const unknown = !error?.response || status >= 500 || error?.code === "ECONNABORTED" || error?.message?.toLowerCase?.().includes("timeout");
@@ -425,26 +456,27 @@ export function TransferScreen() {
         await refreshTransferQueries();
         Toast.show({ type: "error", text1: "Transfer status unknown", text2: "Check transactions before retrying." });
       } else Toast.show({ type: "error", text1: "Transfer failed", text2: error?.response?.data?.message || "The server did not accept the transfer." });
-    } finally { submitLock.current = false; }
+    } finally { submitLock.current = false; setIsSubmitting(false); }
   };
   const chooseBank = (item: { name: string; code: string }) => { setBank(item); setVerifiedName(""); setVerifiedFor(""); setPickerOpen(false); setSearch(""); };
 
   return <SafeAreaView style={styles.subContainer} edges={["top", "left", "right"]}>
-    <PaveHeader title="Transfer Money" onBack={() => pNav.goBack()} />
+    <PaveHeader title="Transfer Money" onBack={() => { if (!submitLock.current) pNav.goBack(); }} disabled={isSubmitting} />
     <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
       {confirming ? <View style={{ gap: 12, padding: 18, backgroundColor: "#F9FAFB", borderRadius: 16 }}>
         <Text style={{ fontWeight: "700", fontSize: 18, color: "#0D0F1C" }}>Confirm transfer</Text>
         <Text>Recipient: {verifiedName}</Text><Text>Bank: {bank?.name}</Text><Text>Account: {accountNo}</Text><Text>Amount: {fmt(Number(amount) || 0)}</Text>
-        <PaveInput label="PIN" type="password" value={pin} onChangeText={setPin} />
+        <PaveInput label="PIN" type="pin" value={pin} onChangeText={setPin} disabled={isSubmitting} />
         {statusUnknown && <View style={{ gap: 8 }}><Text style={{ color: "#B91C1C" }}>The last attempt has an unknown status. Check transaction history before retrying.</Text><PaveBtn variant="outline" onPress={() => pNav.toTransactions()}>Open transactions</PaveBtn><PaveBtn variant="outline" onPress={() => setCheckedTransactions(true)}>I checked transactions</PaveBtn></View>}
-        <PaveBtn onPress={submitTransfer} disabled={sendTransfer.isPending} loading={sendTransfer.isPending}>Verify PIN and send</PaveBtn>
-        <PaveBtn variant="outline" onPress={() => { setConfirming(false); setPin(""); }}>Go back</PaveBtn>
+        <PaveBtn onPress={submitTransfer} disabled={isSubmitting} loading={isSubmitting}>Verify PIN and send</PaveBtn>
+        <PaveBtn variant="outline" onPress={() => { if (submitLock.current) return; setConfirming(false); setPin(""); }} disabled={isSubmitting}>Go back</PaveBtn>
       </View> : <>
         <PaveInput label="Account Number" placeholder="Account number" type="number" value={accountNo} onChangeText={(value) => { setAccountNo(value); setVerifiedName(""); setVerifiedFor(""); }} />
         <TouchableOpacity style={{ padding: 16, borderWidth: 1, borderColor: "#E5E7EB", borderRadius: 12 }} onPress={() => setPickerOpen(true)}><Text style={{ color: "#6B7280", fontSize: 12 }}>Bank</Text><Text>{bank?.name || (banksLoading ? "Loading banks..." : "Select bank")}</Text></TouchableOpacity>
         {banksError && <Text style={{ color: "#B91C1C" }}>Could not load banks. Please try again.</Text>}
         {verifiedName && verifiedFor === verifiedKey ? <Text style={{ color: "#047857", fontWeight: "600" }}>Verified account name: {verifiedName}</Text> : null}
         <PaveInput label="Amount" placeholder="0.00" type="number" value={amount} onChangeText={setAmount} />
+        {balanceUnavailable && <Text style={{ color: "#B91C1C" }}>Balance unavailable</Text>}
         <PaveInput label="Reason" placeholder="Reason for transfer" value={note} onChangeText={setNote} />
         <PaveBtn onPress={handleReview} disabled={verifyMutation.isPending || !bank} loading={verifyMutation.isPending}>{verifiedFor === verifiedKey && verifiedName ? `Review ${fmt(Number(amount) || 0)}` : "Verify account"}</PaveBtn>
       </>}

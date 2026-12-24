@@ -595,7 +595,6 @@ export function SavingsProgramsScreen() {
 
 // ─── Join Program Screen ────────────────────────────────────────────────────
 export function JoinProgramScreen() {
-  const p = MOCK_PROGRAMS[0];
   const [inviteCode, setInviteCode] = useState("");
   const pNav = usePaveRouter();
   const { checkKycAndProceed } = useKycCheck();
